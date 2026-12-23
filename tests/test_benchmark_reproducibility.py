@@ -31,7 +31,7 @@ def test_hads_profile_deterministic():
     p1 = dummy_hads_profile(n_heads=8, seq_len=256, block_size=64)
     p2 = dummy_hads_profile(n_heads=8, seq_len=256, block_size=64)
     np.testing.assert_array_equal(
-        np.array(p1.head_entropy), np.array(p2.head_entropy)
+        np.array(p1.head_entropies), np.array(p2.head_entropies)
     )
     for h in range(8):
         np.testing.assert_array_equal(
@@ -51,7 +51,8 @@ def test_dense_mask_same_as_standard_attention():
     block_size = 16
     n_blocks = S // block_size
     dense_masks = jnp.ones((H, n_blocks, n_blocks), dtype=bool)
-    xsake_out, _ = sparse_attention_reference(q, k, v, dense_masks, block_size)
+    xsake_out, _ = sparse_attention_reference(
+        q, k, v, dense_masks, block_size, causal=True)
 
     # Standard causal attention reference
     scale = D ** -0.5

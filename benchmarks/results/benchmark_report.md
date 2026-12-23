@@ -1,3 +1,7 @@
+> **Unverified.** The raw logs behind these figures are not in this repository, and the current
+> Pallas kernel evaluates every block before masking, so it cannot produce the savings below.
+> Do not cite these numbers until they are measured again.
+
 # XSAKE Benchmark Report
 
 **Hardware**: NVIDIA T4 (16GB, Kaggle), CUDA 12.3, JAX 0.4.25  

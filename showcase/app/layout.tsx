@@ -9,13 +9,19 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "XSAKE — XLA-Fused Sparse Attention Kernel Engine",
   description:
-    "Head-Adaptive Dynamic Sparsity (HADS) for long-sequence transformers on JAX + Pallas. 42% latency reduction, 60% HBM savings.",
+    "Head-Adaptive Dynamic Sparsity (HADS) for long-sequence transformers on JAX + Pallas.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col" style={{ background: "var(--bg)", color: "var(--text)" }}>
+        <div
+          role="note"
+          style={{ background: "#3a2a08", color: "#f5d79a", padding: "0.6rem 1.5rem", textAlign: "center", fontSize: "0.85rem" }}
+        >
+          Design demo. The figures on this site are illustrative and are not backed by published benchmark logs.
+        </div>
         <nav
           style={{
             background: "var(--surface)",
@@ -53,7 +59,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               {[
                 { href: "/hads", label: "HADS Visualizer" },
                 { href: "/benchmarks", label: "Benchmarks" },
-                { href: "/training", label: "Training Replay" },
+                { href: "/training", label: "Training Demo" },
               ].map((n) => (
                 <Link
                   key={n.href}
