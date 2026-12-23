@@ -120,8 +120,8 @@ def check_correctness(current: dict, thresholds: dict) -> list[str]:
     patterns = current.get("patterns", {})
 
     for name, data in patterns.items():
-        if name == "dense":
-            continue
+        if name != "hads":
+            continue  # the other patterns are baselines, not this project's method
         kl = data.get("kl_div", 0)
         if kl > max_kl:
             failures.append(

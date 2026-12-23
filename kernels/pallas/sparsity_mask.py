@@ -65,7 +65,7 @@ def make_block_mask(
         keep = max(1, int(nb * (1.0 - sparsity_ratio)))
         mask = np.zeros((nb, nb), dtype=bool)
         np_rng = np.random.default_rng(
-            int(jax.random.randint(rng or jax.random.PRNGKey(0), (), 0, 2**31))
+            int(jax.random.randint(rng or jax.random.PRNGKey(0), (), 0, 2**31 - 1))
         )
         for i in range(nb):
             chosen = np_rng.choice(nb, size=keep, replace=False)
