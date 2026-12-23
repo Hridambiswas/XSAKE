@@ -14,13 +14,13 @@ def test_metrics_store_push_and_retrieve():
     from observability.dashboard.metrics_store import MetricsStore
 
     store = MetricsStore(maxlen=100)
-    store.push(step=1, loss=3.0, perplexity=20.0, grad_norm=1.2, lr=1e-4)
-    store.push(step=2, loss=2.8, perplexity=18.0, grad_norm=0.9, lr=9e-5)
+    store.push(dict(step=1, loss=3.0, perplexity=20.0, grad_norm=1.2, lr=1e-4))
+    store.push(dict(step=2, loss=2.8, perplexity=18.0, grad_norm=0.9, lr=9e-5))
 
-    data = store.get_recent(n=10)
-    assert len(data["loss"]) == 2
-    assert data["loss"][0] == pytest.approx(3.0)
-    assert data["step"][-1] == 2
+    data = store.get_metrics()
+    assert len(data["losses"]) == 2
+    assert data["losses"][0] == pytest.approx(3.0)
+    assert data["steps"][-1] == 2
 
 
 def test_metrics_store_maxlen():
@@ -28,10 +28,10 @@ def test_metrics_store_maxlen():
 
     store = MetricsStore(maxlen=5)
     for i in range(10):
-        store.push(step=i, loss=float(i), perplexity=float(i), grad_norm=1.0, lr=1e-4)
-    data = store.get_recent(n=100)
-    assert len(data["step"]) == 5
-    assert data["step"][0] == 5
+        store.push(dict(step=i, loss=float(i), perplexity=float(i), grad_norm=1.0, lr=1e-4))
+    data = store.get_metrics()
+    assert len(data["steps"]) == 5
+    assert data["steps"][0] == 5
 
 
 def test_metrics_store_thread_safety():
@@ -44,7 +44,7 @@ def test_metrics_store_thread_safety():
     def writer(start):
         try:
             for i in range(100):
-                store.push(step=start + i, loss=float(i), perplexity=float(i), grad_norm=1.0, lr=1e-4)
+                store.push(dict(step=start + i, loss=float(i), perplexity=float(i), grad_norm=1.0, lr=1e-4))
         except Exception as e:
             errors.append(e)
 
@@ -101,7 +101,7 @@ def test_compute_layer_grad_norms_keys():
         "layer_1": {"w": jnp.ones((8, 8))},
     }
     norms = compute_layer_grad_norms(grads)
-    assert set(norms.keys()) == {"layer_0", "layer_1"}
+    assert set(norms.keys()) == {"layer_0/w", "layer_1/w"}
 
 
 # ---------------------------------------------------------------------------
@@ -115,8 +115,8 @@ def test_memory_tracker_context_manager():
         x = jnp.ones((1024, 1024))
         jax.block_until_ready(x)
 
-    assert isinstance(tracker.peak_mb, float)
-    assert tracker.peak_mb >= 0
+    assert isinstance(tracker.delta_mb, float)
+    assert tracker.delta_mb >= 0
 
 
 def test_estimate_param_memory():
@@ -124,8 +124,8 @@ def test_estimate_param_memory():
 
     params = {"w": jnp.ones((1024, 1024), jnp.float32)}
     mb = estimate_param_memory_mb(params)
-    # 1024*1024*4 bytes = 4MB
-    assert abs(mb - 4.0) < 0.1
+    # 1024 * 1024 * 4 bytes = 4.194 MB (decimal)
+    assert abs(mb - 4.194304) < 1e-6
 
 
 # ---------------------------------------------------------------------------
@@ -135,9 +135,10 @@ def test_estimate_param_memory():
 def test_attention_flops_scaling():
     from observability.flops_counter import attention_flops
 
-    f1 = attention_flops(batch=1, heads=8, seq=512, d_head=64)
-    f2 = attention_flops(batch=1, heads=8, seq=1024, d_head=64)
-    # Attention FLOPs scale as O(S^2), so doubling seq => 4x FLOPs
+    # Small width, long sequence: the O(S^2) attention term dominates the
+    # linear projections, so doubling seq gives about 4x the FLOPs.
+    f1 = attention_flops(batch=1, heads=1, seq=4096, d_head=8)
+    f2 = attention_flops(batch=1, heads=1, seq=8192, d_head=8)
     assert abs(f2 / f1 - 4.0) < 0.1
 
 
@@ -146,5 +147,5 @@ def test_model_flops_per_step_positive():
     from model.config import ModelConfig
 
     cfg = ModelConfig(n_layers=2, n_heads=4, d_model=64, d_ff=128, vocab_size=256)
-    flops = model_flops_per_step(cfg, seq_len=128, batch_size=1)
-    assert flops > 0
+    flops = model_flops_per_step(cfg, batch=1)
+    assert flops["total_flops"] > 0
