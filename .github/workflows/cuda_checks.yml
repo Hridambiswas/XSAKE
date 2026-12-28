@@ -1,0 +1,47 @@
+name: CUDA checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    name: Tests without a GPU, and an nvcc compile
+    # newer Ubuntu versions have a glibc whose rsqrt() clashes with CUDA 13.0's
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install "jax[cpu]" numpy pytest setuptools
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Build the PyTorch extension without CUDA
+        run: python kernels/cuda/build.py
+
+      - name: Run the tests
+        run: |
+          pytest -v tests/test_cuda_cpu.py tests/test_cuda_torch.py \
+                    tests/test_kept_blocks.py tests/test_cuda_summary.py
+
+      # nvcc also comes as pip packages. All of them must have the same version.
+      - name: Compile the kernel for the T4
+        run: |
+          pip install nvidia-cuda-nvcc==13.0.88 nvidia-cuda-crt==13.0.88 \
+                      nvidia-nvvm==13.0.88 nvidia-cuda-runtime==13.0.96
+          CUDA="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/nvidia/cu13"
+          chmod +x "$CUDA"/bin/* "$CUDA"/nvvm/bin/*
+          "$CUDA/bin/nvcc" -arch=sm_75 -std=c++17 -O3 -Werror all-warnings -Xptxas -v \
+            -c kernels/cuda/block_sparse_attention.cu -o /tmp/kernel.o

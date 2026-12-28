@@ -1,0 +1,60 @@
+  1024  torch dense fp32       -            1.82 ms
+  1024  torch dense fp16       -            0.46 ms
+  1024  ours, nothing skipped  -           12.10 ms
+  1024  torch with HADS mask   light        1.34 ms
+  1024  ours, HADS mask        light        8.91 ms
+  1024  ours, fixed mask       light        9.27 ms
+  1024  torch with HADS mask   medium       1.45 ms
+  1024  ours, HADS mask        medium       7.22 ms
+  1024  ours, fixed mask       medium       7.51 ms
+  1024  torch with HADS mask   heavy        1.47 ms
+  1024  ours, HADS mask        heavy        3.79 ms
+  1024  ours, fixed mask       heavy        3.40 ms
+  2048  torch dense fp32       -            3.37 ms
+  2048  torch dense fp16       -            1.33 ms
+  2048  ours, nothing skipped  -           36.75 ms
+  2048  torch with HADS mask   light        6.44 ms
+  2048  ours, HADS mask        light       31.19 ms
+  2048  ours, fixed mask       light       30.82 ms
+  2048  torch with HADS mask   medium       6.46 ms
+  2048  ours, HADS mask        medium      23.64 ms
+  2048  ours, fixed mask       medium      24.23 ms
+  2048  torch with HADS mask   heavy        6.35 ms
+  2048  ours, HADS mask        heavy        9.29 ms
+  2048  ours, fixed mask       heavy        9.04 ms
+  4096  torch dense fp32       -           18.62 ms
+  4096  torch dense fp16       -            4.37 ms
+  4096  ours, nothing skipped  -          147.56 ms
+  4096  torch with HADS mask   light       26.38 ms
+  4096  ours, HADS mask        light      114.52 ms
+  4096  ours, fixed mask       light      114.76 ms
+  4096  torch with HADS mask   medium      26.96 ms
+  4096  ours, HADS mask        medium      86.64 ms
+  4096  ours, fixed mask       medium      87.75 ms
+  4096  torch with HADS mask   heavy       27.07 ms
+  4096  ours, HADS mask        heavy       27.50 ms
+  4096  ours, fixed mask       heavy       28.55 ms
+  8192  torch dense fp32       -           80.27 ms
+  8192  torch dense fp16       -           18.64 ms
+  8192  ours, nothing skipped  -          608.68 ms
+  8192  torch with HADS mask   light      110.34 ms
+  8192  ours, HADS mask        light      435.18 ms
+  8192  ours, fixed mask       light      433.72 ms
+  8192  torch with HADS mask   medium     107.32 ms
+  8192  ours, HADS mask        medium     318.11 ms
+  8192  ours, fixed mask       medium     322.68 ms
+  8192  torch with HADS mask   heavy      109.03 ms
+  8192  ours, HADS mask        heavy       87.50 ms
+  8192  ours, fixed mask       heavy       89.13 ms
+ 16384  torch dense fp32       -          312.76 ms
+ 16384  torch dense fp16       -           70.81 ms
+ 16384  ours, nothing skipped  -         2395.29 ms
+ 16384  torch with HADS mask   light   out of memory
+ 16384  ours, HADS mask        light     1726.15 ms
+ 16384  ours, fixed mask       light     1722.27 ms
+ 16384  torch with HADS mask   medium  out of memory
+ 16384  ours, HADS mask        medium    1247.84 ms
+ 16384  ours, fixed mask       medium    1245.03 ms
+ 16384  torch with HADS mask   heavy   out of memory
+ 16384  ours, HADS mask        heavy      307.52 ms
+ 16384  ours, fixed mask       heavy      308.97 ms
