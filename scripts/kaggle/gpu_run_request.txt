@@ -1,0 +1,4 @@
+Change this file and push it to a feat/ branch to start one GPU run on Kaggle.
+At most 10 GPU hours a week. One run may take up to 60 minutes.
+
+Run 1, 28 December 2026: first test of the kernel on a T4, and the first benchmark
