@@ -17,6 +17,7 @@ Run on Kaggle T4:
 
 from __future__ import annotations
 import argparse
+from functools import partial
 import json
 from pathlib import Path
 from typing import List
@@ -54,7 +55,7 @@ def _kl_from_dense(
     return float(jnp.mean(kl))
 
 
-@jax.jit
+@partial(jax.jit, static_argnames="block_size")
 def _run_attention(q, k, v, block_mask, block_size):
     out, attn = sparse_attention_reference(q, k, v, block_mask, block_size=block_size)
     return out, attn
