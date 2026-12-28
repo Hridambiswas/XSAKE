@@ -12,7 +12,8 @@ permissions:
 jobs:
   cpu:
     name: Tests without a GPU, and an nvcc compile
-    runs-on: ubuntu-latest
+    # newer Ubuntu versions have a glibc whose rsqrt() clashes with CUDA 13.0's
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
