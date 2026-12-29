@@ -50,10 +50,13 @@ torch::Tensor forward_cpu(torch::Tensor q, torch::Tensor k, torch::Tensor v,
 #ifdef XSAKE_WITH_CUDA
 torch::Tensor forward_cuda(torch::Tensor q, torch::Tensor k, torch::Tensor v,
                            torch::Tensor row_start, torch::Tensor kv_index,
-                           int64_t block_size, double scale, bool causal) {
+                           int64_t block_size, double scale, bool causal,
+                           int64_t last_step) {
   const Sizes s = check_inputs(q, k, v, block_size);
   TORCH_CHECK(q.is_cuda(), "forward_cuda needs GPU tensors");
   TORCH_CHECK(s.dim == 32 || s.dim == 64, "dim must be 32 or 64 on the GPU");
+  TORCH_CHECK(last_step >= xsake::kLoadStep && last_step <= xsake::kAllSteps,
+              "last_step must be 0, 1, 2 or 3");
   TORCH_CHECK(block_size % 32 == 0, "block_size must be a multiple of 32 on the GPU");
   for (const auto& x : {row_start, kv_index}) {
     TORCH_CHECK(x.scalar_type() == torch::kInt32 && x.is_contiguous() &&
@@ -70,7 +73,8 @@ torch::Tensor forward_cuda(torch::Tensor q, torch::Tensor k, torch::Tensor v,
   xsake::block_sparse_attention(
       q.data_ptr<float>(), k.data_ptr<float>(), v.data_ptr<float>(),
       row_start.data_ptr<int>(), kv_index.data_ptr<int>(), s.batch, s.heads, s.seq, s.dim,
-      int(block_size), float(scale), causal, out.data_ptr<float>(), stream.stream());
+      int(block_size), float(scale), causal, out.data_ptr<float>(), stream.stream(),
+      int(last_step));
   return out;
 }
 #endif

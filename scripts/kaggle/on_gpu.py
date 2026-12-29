@@ -4,11 +4,15 @@ Runs on Kaggle: build the CUDA extension, test it, then benchmark it.
 scripts/kaggle/run.py puts the code of one commit into ARCHIVE below, so the
 Kaggle side needs no internet and no access to GitHub. Everything written to
 /kaggle/working is downloaded again by run.py.
+
+If gpu_run_request.txt names older commits, their kernels are built as well and
+timed one after the other, before the full benchmark.
 """
 
 import base64
 import io
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -16,17 +20,19 @@ from pathlib import Path
 
 ARCHIVE = ""
 COMMIT = ""
+VERSIONS = []   # (commit, label, archive of kernels/) for each version to compare
 
 LOGS = Path("/kaggle/working/logs")
 CODE = Path("/kaggle/tmp/xsake")
+ROUNDS = 2   # time all versions twice, so a GPU that slows down over time shows up
 
 
-def run(log_name, *command):
+def run(log_name, *command, folder=CODE):
     """Run a command, show its output and keep it as a log. Stop if it fails."""
     print("$", " ".join(command), flush=True)
-    with open(LOGS / log_name, "w") as log:
+    with open(LOGS / log_name, "a") as log:
         process = subprocess.Popen(
-            command, cwd=CODE, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+            command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
         )
         for line in process.stdout:
             print(line, end="", flush=True)
@@ -35,10 +41,31 @@ def run(log_name, *command):
         sys.exit(f"failed: {' '.join(command)}")
 
 
+def unpack(archive, folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(archive))) as files:
+        files.extractall(folder, filter="data")
+
+
+def compare_versions():
+    """Every version has its own kernels/, but all are timed by today's benchmark."""
+    folders = []
+    for commit, label, archive in VERSIONS:
+        folder = CODE.parent / f"version_{commit}"
+        unpack(archive, folder)
+        shutil.copytree(CODE / "benchmarks", folder / "benchmarks")
+        run("versions_build.txt", sys.executable, "kernels/cuda/build.py", folder=folder)
+        folders.append((label, folder))
+    for _ in range(ROUNDS):
+        for label, folder in folders:
+            run("versions.txt", sys.executable, "-m", "benchmarks.cuda_versions",
+                "--label", label, "--out", str(LOGS / "versions.jsonl"), folder=folder)
+    run("versions_summary.md", sys.executable, "-m", "benchmarks.cuda_versions_summary",
+        str(LOGS / "versions.jsonl"))
+
+
 LOGS.mkdir(parents=True, exist_ok=True)
-CODE.mkdir(parents=True, exist_ok=True)
-with tarfile.open(fileobj=io.BytesIO(base64.b64decode(ARCHIVE))) as archive:
-    archive.extractall(CODE, filter="data")
+unpack(ARCHIVE, CODE)
 (LOGS / "commit.txt").write_text(COMMIT + "\n")
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"   # Kaggle gives two T4s, use one
@@ -51,6 +78,8 @@ run("nvcc.txt", "nvcc", "--version")
 run("build.txt", sys.executable, "kernels/cuda/build.py")
 run("tests.txt", sys.executable, "-m", "pytest", "-v", "-p", "no:cacheprovider",
     "tests/test_cuda_torch.py", "tests/test_cuda_cpu.py", "tests/test_kept_blocks.py")
+if VERSIONS:
+    compare_versions()
 run("benchmark.txt", sys.executable, "-m", "benchmarks.cuda_benchmark", "--out", str(LOGS))
 run("summary.md", sys.executable, "-m", "benchmarks.cuda_summary",
     str(LOGS / "cuda_benchmark.jsonl"))

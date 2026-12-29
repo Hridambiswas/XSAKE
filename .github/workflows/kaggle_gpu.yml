@@ -20,10 +20,12 @@ jobs:
     name: Test and benchmark on a T4
     if: github.repository_owner == 'Hridambiswas'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 160
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # older commits are needed to compare versions
 
       - uses: actions/setup-python@v5
         with:

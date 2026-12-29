@@ -1,0 +1,60 @@
+64 queries             1024 none    torch       1.59 ms
+64 queries             1024 none    add         7.46 ms
+64 queries             1024 heavy   add         1.75 ms
+64 queries             4096 none    torch      17.28 ms
+64 queries             4096 none    add        67.85 ms
+64 queries             4096 heavy   add        12.06 ms
+64 queries             8192 none    torch      67.96 ms
+64 queries             8192 none    add       261.94 ms
+64 queries             8192 heavy   add        38.27 ms
+64 queries             8192 none    load       15.46 ms
+64 queries             8192 none    score     230.09 ms
+64 queries             8192 none    weigh     231.82 ms
+64 queries            16384 none    torch     283.28 ms
+64 queries            16384 none    add      1056.37 ms
+64 queries            16384 heavy   add       138.13 ms
+keys by channel        1024 none    torch       1.75 ms
+keys by channel        1024 none    add         2.98 ms
+keys by channel        1024 heavy   add         1.24 ms
+keys by channel        4096 none    torch      18.40 ms
+keys by channel        4096 none    add        29.49 ms
+keys by channel        4096 heavy   add         5.35 ms
+keys by channel        8192 none    torch      73.15 ms
+keys by channel        8192 none    add       116.38 ms
+keys by channel        8192 heavy   add        17.17 ms
+keys by channel        8192 none    load       19.20 ms
+keys by channel        8192 none    score      70.32 ms
+keys by channel        8192 none    weigh      77.20 ms
+keys by channel       16384 none    torch     302.87 ms
+keys by channel       16384 none    add       470.51 ms
+keys by channel       16384 heavy   add        62.86 ms
+64 queries             1024 none    torch       2.09 ms
+64 queries             1024 none    add        11.34 ms
+64 queries             1024 heavy   add         1.88 ms
+64 queries             4096 none    torch      19.12 ms
+64 queries             4096 none    add        70.57 ms
+64 queries             4096 heavy   add        12.58 ms
+64 queries             8192 none    torch      75.65 ms
+64 queries             8192 none    add       274.93 ms
+64 queries             8192 heavy   add        40.37 ms
+64 queries             8192 none    load       16.54 ms
+64 queries             8192 none    score     230.57 ms
+64 queries             8192 none    weigh     234.79 ms
+64 queries            16384 none    torch     310.69 ms
+64 queries            16384 none    add      1087.54 ms
+64 queries            16384 heavy   add       140.17 ms
+keys by channel        1024 none    torch       1.76 ms
+keys by channel        1024 none    add         2.98 ms
+keys by channel        1024 heavy   add         1.23 ms
+keys by channel        4096 none    torch      18.71 ms
+keys by channel        4096 none    add        29.82 ms
+keys by channel        4096 heavy   add         5.42 ms
+keys by channel        8192 none    torch      73.78 ms
+keys by channel        8192 none    add       117.34 ms
+keys by channel        8192 heavy   add        17.27 ms
+keys by channel        8192 none    load       19.43 ms
+keys by channel        8192 none    score      71.09 ms
+keys by channel        8192 none    weigh      77.58 ms
+keys by channel       16384 none    torch     304.98 ms
+keys by channel       16384 none    add       474.80 ms
+keys by channel       16384 heavy   add        63.54 ms

@@ -34,7 +34,8 @@ jobs:
       - name: Run the tests
         run: |
           pytest -v tests/test_cuda_cpu.py tests/test_cuda_torch.py \
-                    tests/test_kept_blocks.py tests/test_cuda_summary.py
+                    tests/test_kept_blocks.py tests/test_cuda_summary.py \
+                    tests/test_cuda_versions.py tests/test_kaggle_run.py
 
       # nvcc also comes as pip packages. All of them must have the same version.
       - name: Compile the kernel for the T4

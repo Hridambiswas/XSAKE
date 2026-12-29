@@ -26,6 +26,8 @@ except ImportError as error:
         "Run: python kernels/cuda/build.py"
     ) from error
 
+ALL_STEPS = 3
+
 
 class BlockSparseAttention:
     """
@@ -50,6 +52,9 @@ class BlockSparseAttention:
             np.asarray(block_mask, dtype=np.uint8), (heads, self.kept.blocks, self.kept.blocks)
         )
         self._mask = torch.from_numpy(mask.copy())
+        # Only for timing on the GPU: 0 loads, 1 also scores, 2 also weighs, 3 does it all.
+        # With less than all steps the output is wrong.
+        self.last_step = ALL_STEPS
         self._lists = {}   # one copy of the kept list per GPU
 
     def __call__(self, q, k, v, scale: Optional[float] = None) -> torch.Tensor:
@@ -67,7 +72,8 @@ class BlockSparseAttention:
         if q.is_cuda:
             row_start, kv_index = self._lists_on(q.device)
             return _C.forward_cuda(
-                q, k, v, row_start, kv_index, self.block_size, scale, self.causal
+                q, k, v, row_start, kv_index, self.block_size, scale, self.causal,
+                self.last_step,
             )
         return _C.forward_cpu(q, k, v, self._mask, self.block_size, scale, self.causal)
 

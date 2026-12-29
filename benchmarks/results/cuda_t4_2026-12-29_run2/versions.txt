@@ -1,0 +1,150 @@
+before                 1024 none    torch       1.93 ms
+before                 1024 none    add        15.28 ms
+before                 1024 heavy   add         3.67 ms
+before                 4096 none    torch      16.61 ms
+before                 4096 none    add       145.91 ms
+before                 4096 heavy   add        26.25 ms
+before                 8192 none    torch      66.09 ms
+before                 8192 none    add       579.71 ms
+before                 8192 heavy   add        83.88 ms
+before                 8192 none    load       22.15 ms
+before                 8192 none    score     436.14 ms
+before                 8192 none    weigh     496.77 ms
+before                16384 none    torch     283.25 ms
+before                16384 none    add      2355.12 ms
+before                16384 heavy   add       297.86 ms
+2x2 scores             1024 none    torch       1.72 ms
+2x2 scores             1024 none    add        10.54 ms
+2x2 scores             1024 heavy   add         2.13 ms
+2x2 scores             4096 none    torch      18.11 ms
+2x2 scores             4096 none    add        84.42 ms
+2x2 scores             4096 heavy   add        15.28 ms
+2x2 scores             8192 none    torch      71.26 ms
+2x2 scores             8192 none    add       337.04 ms
+2x2 scores             8192 heavy   add        49.76 ms
+2x2 scores             8192 none    load       22.35 ms
+2x2 scores             8192 none    score     222.36 ms
+2x2 scores             8192 none    weigh     243.81 ms
+2x2 scores            16384 none    torch     300.59 ms
+2x2 scores            16384 none    add      1372.88 ms
+2x2 scores            16384 heavy   add       176.71 ms
+sums in registers      1024 none    torch       1.72 ms
+sums in registers      1024 none    add         8.84 ms
+sums in registers      1024 heavy   add         1.81 ms
+sums in registers      4096 none    torch      18.16 ms
+sums in registers      4096 none    add        70.33 ms
+sums in registers      4096 heavy   add        12.70 ms
+sums in registers      8192 none    torch      71.43 ms
+sums in registers      8192 none    add       280.29 ms
+sums in registers      8192 heavy   add        41.06 ms
+sums in registers      8192 none    load       16.62 ms
+sums in registers      8192 none    score     223.68 ms
+sums in registers      8192 none    weigh     243.11 ms
+sums in registers     16384 none    torch     299.04 ms
+sums in registers     16384 none    add      1130.01 ms
+sums in registers     16384 heavy   add       147.88 ms
+shared softmax         1024 none    torch       1.66 ms
+shared softmax         1024 none    add         8.10 ms
+shared softmax         1024 heavy   add         1.73 ms
+shared softmax         4096 none    torch      18.18 ms
+shared softmax         4096 none    add        67.08 ms
+shared softmax         4096 heavy   add        12.17 ms
+shared softmax         8192 none    torch      71.34 ms
+shared softmax         8192 none    add       267.24 ms
+shared softmax         8192 heavy   add        39.42 ms
+shared softmax         8192 none    load       23.31 ms
+shared softmax         8192 none    score     224.41 ms
+shared softmax         8192 none    weigh     230.60 ms
+shared softmax        16384 none    torch     298.94 ms
+shared softmax        16384 none    add      1080.47 ms
+shared softmax        16384 heavy   add       141.58 ms
+64 queries             1024 none    torch       1.72 ms
+64 queries             1024 none    add         8.40 ms
+64 queries             1024 heavy   add         1.77 ms
+64 queries             4096 none    torch      18.18 ms
+64 queries             4096 none    add        67.77 ms
+64 queries             4096 heavy   add        12.10 ms
+64 queries             8192 none    torch      72.04 ms
+64 queries             8192 none    add       266.76 ms
+64 queries             8192 heavy   add        38.85 ms
+64 queries             8192 none    load       15.97 ms
+64 queries             8192 none    score     230.24 ms
+64 queries             8192 none    weigh     232.00 ms
+64 queries            16384 none    torch     296.05 ms
+64 queries            16384 none    add      1065.45 ms
+64 queries            16384 heavy   add       137.30 ms
+before                 1024 none    torch       1.72 ms
+before                 1024 none    add         9.53 ms
+before                 1024 heavy   add         3.70 ms
+before                 4096 none    torch      18.30 ms
+before                 4096 none    add       146.94 ms
+before                 4096 heavy   add        26.26 ms
+before                 8192 none    torch      72.61 ms
+before                 8192 none    add       579.98 ms
+before                 8192 heavy   add        84.53 ms
+before                 8192 none    load       23.10 ms
+before                 8192 none    score     439.39 ms
+before                 8192 none    weigh     496.84 ms
+before                16384 none    torch     295.41 ms
+before                16384 none    add      2326.66 ms
+before                16384 heavy   add       298.42 ms
+2x2 scores             1024 none    torch       1.55 ms
+2x2 scores             1024 none    add         9.50 ms
+2x2 scores             1024 heavy   add         2.13 ms
+2x2 scores             4096 none    torch      18.32 ms
+2x2 scores             4096 none    add        85.22 ms
+2x2 scores             4096 heavy   add        15.42 ms
+2x2 scores             8192 none    torch      72.38 ms
+2x2 scores             8192 none    add       340.12 ms
+2x2 scores             8192 heavy   add        50.24 ms
+2x2 scores             8192 none    load       22.33 ms
+2x2 scores             8192 none    score     223.78 ms
+2x2 scores             8192 none    weigh     243.97 ms
+2x2 scores            16384 none    torch     297.58 ms
+2x2 scores            16384 none    add      1367.69 ms
+2x2 scores            16384 heavy   add       177.64 ms
+sums in registers      1024 none    torch       1.72 ms
+sums in registers      1024 none    add         8.83 ms
+sums in registers      1024 heavy   add         1.95 ms
+sums in registers      4096 none    torch      18.32 ms
+sums in registers      4096 none    add        70.25 ms
+sums in registers      4096 heavy   add        12.72 ms
+sums in registers      8192 none    torch      72.15 ms
+sums in registers      8192 none    add       280.32 ms
+sums in registers      8192 heavy   add        41.06 ms
+sums in registers      8192 none    load       16.78 ms
+sums in registers      8192 none    score     223.70 ms
+sums in registers      8192 none    weigh     245.26 ms
+sums in registers     16384 none    torch     297.90 ms
+sums in registers     16384 none    add      1137.49 ms
+sums in registers     16384 heavy   add       148.28 ms
+shared softmax         1024 none    torch       1.66 ms
+shared softmax         1024 none    add         8.11 ms
+shared softmax         1024 heavy   add         1.71 ms
+shared softmax         4096 none    torch      18.18 ms
+shared softmax         4096 none    add        67.35 ms
+shared softmax         4096 heavy   add        12.17 ms
+shared softmax         8192 none    torch      72.11 ms
+shared softmax         8192 none    add       267.69 ms
+shared softmax         8192 heavy   add        39.43 ms
+shared softmax         8192 none    load       23.24 ms
+shared softmax         8192 none    score     224.38 ms
+shared softmax         8192 none    weigh     231.78 ms
+shared softmax        16384 none    torch     298.43 ms
+shared softmax        16384 none    add      1081.51 ms
+shared softmax        16384 heavy   add       142.20 ms
+64 queries             1024 none    torch       1.85 ms
+64 queries             1024 none    add         9.07 ms
+64 queries             1024 heavy   add         2.00 ms
+64 queries             4096 none    torch      18.17 ms
+64 queries             4096 none    add        67.80 ms
+64 queries             4096 heavy   add        12.09 ms
+64 queries             8192 none    torch      72.16 ms
+64 queries             8192 none    add       265.34 ms
+64 queries             8192 heavy   add        38.90 ms
+64 queries             8192 none    load       15.98 ms
+64 queries             8192 none    score     230.27 ms
+64 queries             8192 none    weigh     232.00 ms
+64 queries            16384 none    torch     298.03 ms
+64 queries            16384 none    add      1071.82 ms
+64 queries            16384 heavy   add       138.09 ms

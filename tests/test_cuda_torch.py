@@ -104,3 +104,19 @@ def test_gpu_limits_are_checked():
     q, k, v = _inputs("cuda")
     with pytest.raises(RuntimeError, match="multiple of 32"):
         BlockSparseAttention(_hads_mask(512, 16), HEADS, 16)(q, k, v)
+
+
+@needs_gpu
+def test_every_step_can_be_timed():
+    """The output is only right with all steps, but the shorter kernels must run."""
+    q, k, v = _inputs("cuda")
+    attend = BlockSparseAttention(_hads_mask(512, 64), HEADS, 64)
+    expected = attend(q, k, v)
+    for last_step in range(3):
+        attend.last_step = last_step
+        assert (attend(q, k, v) == 0).all()   # nothing was added up
+    attend.last_step = 3
+    assert torch.equal(attend(q, k, v), expected)
+    attend.last_step = 4
+    with pytest.raises(RuntimeError, match="last_step"):
+        attend(q, k, v)
