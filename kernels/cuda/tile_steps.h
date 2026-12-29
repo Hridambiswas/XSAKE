@@ -1,8 +1,8 @@
 // The work of one CUDA block, split into the steps between its barriers.
 //
-// One CUDA block computes the output for one tile of kTile queries. It goes
-// through the kept key blocks one tile of kTile keys at a time and keeps a
-// running softmax, so it never stores a full row of attention scores.
+// One CUDA block computes the output for one tile of kQueries queries. It goes
+// through the kept key blocks kKeys keys at a time and keeps a running softmax,
+// so it never stores a full row of attention scores.
 //
 // Each step takes a thread number and does that thread's share. The GPU runs
 // all threads at once. The tests run the same functions on the CPU in a loop,
@@ -23,24 +23,30 @@ struct alignas(16) float4 {
 
 namespace xsake {
 
-constexpr int kTile = 32;      // queries per CUDA block, and keys per step
-constexpr int kThreads = 256;  // threads per CUDA block
-constexpr int kParts = kTile / 4;  // a row of scores in groups of 4, one per thread
-static_assert(kThreads == kTile * kParts, "every group of 4 scores has its thread");
+constexpr int kKeys = 32;          // keys per round
+constexpr int kParts = kKeys / 4;  // a row of scores in groups of 4, one per thread
 
-// The memory that all threads of a CUDA block share. For dim = 64 it is about
-// 23 KB, so two CUDA blocks fit into the 64 KB of one T4 processor at a time.
-template <int kDim>
+// kQueries is 64, or 32 if the blocks of the mask are too small for that. All
+// queries of a tile share the keys and values that were loaded for it, so a larger
+// tile reads less from the main memory of the GPU.
+XSAKE_HD constexpr int queries_per_tile(int block_size) {
+  return block_size % 64 == 0 ? 64 : 32;
+}
+XSAKE_HD constexpr int threads_per_tile(int queries) { return queries * kParts; }
+
+// The memory that all threads of a CUDA block share. For 64 queries and dim = 64
+// it is about 38 KB of the 64 KB that one T4 processor has.
+template <int kDim, int kQueries>
 struct TileMemory {
-  float4 query[kTile][kDim / 4];
-  float4 key_or_value[kTile][kDim / 4];  // first the keys, later the values
-  float4 score[kTile][kTile / 4];        // scores, later softmax weights
-  float largest[kTile];                  // largest score so far, per query
-  float total[kTile];                    // running sum of the weights, per query
-  float rescale[kTile];                  // factor for the older part of the sums
-  float new_largest[kTile];              // the largest score including this tile
-  float4 part_largest[kTile][kParts / 4];  // largest score in each group of 4
-  float4 part_total[kTile][kParts / 4];    // sum of the weights in each group of 4
+  float4 query[kQueries][kDim / 4];
+  float4 key_or_value[kKeys][kDim / 4];       // first the keys, later the values
+  float4 score[kQueries][kParts];             // scores, later softmax weights
+  float4 part_largest[kQueries][kParts / 4];  // largest score in each group of 4
+  float4 part_total[kQueries][kParts / 4];    // sum of the weights in each group of 4
+  float largest[kQueries];                    // largest score so far, per query
+  float new_largest[kQueries];                // the same, including this round
+  float total[kQueries];                      // running sum of the weights, per query
+  float rescale[kQueries];                    // factor for the older part of the sums
 };
 
 // The part of the output that one thread keeps in its own registers: the running
@@ -48,7 +54,7 @@ struct TileMemory {
 // The shared memory never holds these sums.
 template <int kDim>
 struct ThreadSums {
-  static constexpr int kRows = kTile * kDim / 4 / kThreads;
+  static constexpr int kRows = kDim / 4 / kParts;
   float4 row[kRows];
 };
 
@@ -66,24 +72,25 @@ XSAKE_HD int channels_of(int thread) {  // group c holds the channels 4c to 4c +
 XSAKE_HD float* flat(float4* table) { return &table->x; }
 
 // Loading shares out n items like this:
-// thread t takes items t, t + kThreads, t + 2 * kThreads, ...
+// thread t takes items t, t + threads, t + 2 * threads, ...
 
 // Step 0: load the queries and start with empty sums.
-template <int kDim>
-XSAKE_HD void start_tile(int thread, const float* query, TileMemory<kDim>& m,
+template <int kDim, int kQueries>
+XSAKE_HD void start_tile(int thread, const float* query, TileMemory<kDim, kQueries>& m,
                          ThreadSums<kDim>& sums) {
-  for (int e = thread; e < kTile * kDim; e += kThreads) flat(m.query[0])[e] = query[e];
+  for (int e = thread; e < kQueries * kDim; e += threads_per_tile(kQueries))
+    flat(m.query[0])[e] = query[e];
   for (float4& sum : sums.row) sum = {0.f, 0.f, 0.f, 0.f};
-  if (thread < kTile) {
+  if (thread < kQueries) {
     m.largest[thread] = -INFINITY;
     m.total[thread] = 0.f;
   }
 }
 
 // Steps 1 and 3: load a tile of keys, or later the values that belong to them.
-template <int kDim>
-XSAKE_HD void load_tile(int thread, const float* source, TileMemory<kDim>& m) {
-  for (int e = thread; e < kTile * kDim; e += kThreads)
+template <int kDim, int kQueries>
+XSAKE_HD void load_tile(int thread, const float* source, TileMemory<kDim, kQueries>& m) {
+  for (int e = thread; e < kKeys * kDim; e += threads_per_tile(kQueries))
     flat(m.key_or_value[0])[e] = source[e];
 }
 
@@ -102,11 +109,10 @@ XSAKE_HD float add_dot(float sum, float4 a, float4 b) {
 // Each thread computes 2 x 2 scores at once: two queries with two keys. It loads
 // 4 numbers for 4 multiplications. One score at a time needs 8 for the same work,
 // and the shared memory can't deliver that as fast as the T4 multiplies.
-template <int kDim>
+template <int kDim, int kQueries>
 XSAKE_HD void score_tile(int thread, float scale, bool causal, int first_query,
-                         int first_key, TileMemory<kDim>& m) {
-  static_assert(kThreads * 4 == kTile * kTile, "every thread has 2 x 2 scores");
-  const int i = thread / (kTile / 2) * 2, j = thread % (kTile / 2) * 2;
+                         int first_key, TileMemory<kDim, kQueries>& m) {
+  const int i = thread / (kKeys / 2) * 2, j = thread % (kKeys / 2) * 2;
   float dot[2][2] = {};
   for (int c = 0; c < kDim / 4; ++c) {
     const float4 q0 = m.query[i][c], q1 = m.query[i + 1][c];
@@ -125,8 +131,8 @@ XSAKE_HD void score_tile(int thread, float scale, bool causal, int first_query,
 }
 
 // Step 3a: the largest score of each group of 4. One thread per group.
-template <int kDim>
-XSAKE_HD void find_largest(int thread, TileMemory<kDim>& m) {
+template <int kDim, int kQueries>
+XSAKE_HD void find_largest(int thread, TileMemory<kDim, kQueries>& m) {
   const int i = thread / kParts, part = thread % kParts;
   const float4 s = m.score[i][part];
   flat(m.part_largest[i])[part] = fmaxf(fmaxf(s.x, s.y), fmaxf(s.z, s.w));
@@ -136,8 +142,8 @@ XSAKE_HD void find_largest(int thread, TileMemory<kDim>& m) {
 //
 // All weights are relative to the largest score so far. If this tile has a
 // larger one, everything summed up before must shrink by exp(old - new).
-template <int kDim>
-XSAKE_HD void weigh_tile(int thread, TileMemory<kDim>& m) {
+template <int kDim, int kQueries>
+XSAKE_HD void weigh_tile(int thread, TileMemory<kDim, kQueries>& m) {
   const int i = thread / kParts, part = thread % kParts;
   float largest = m.largest[i];
   for (int p = 0; p < kParts / 4; ++p) {
@@ -161,9 +167,9 @@ XSAKE_HD void weigh_tile(int thread, TileMemory<kDim>& m) {
 }
 
 // Step 4, first half: bring the totals up to date. One thread per query.
-template <int kDim>
-XSAKE_HD void update_totals(int thread, TileMemory<kDim>& m) {
-  if (thread >= kTile) return;
+template <int kDim, int kQueries>
+XSAKE_HD void update_totals(int thread, TileMemory<kDim, kQueries>& m) {
+  if (thread >= kQueries) return;
   float total = m.total[thread] * m.rescale[thread];
   for (int p = 0; p < kParts; ++p) total += flat(m.part_total[thread])[p];
   m.total[thread] = total;
@@ -179,15 +185,15 @@ XSAKE_HD float4 add_scaled(float4 sum, float factor, float4 x) {
 //
 // A thread loads 4 channels of 4 values, and 4 weights for each of its queries.
 // With two queries that is 24 numbers for 32 multiplications.
-template <int kDim>
-XSAKE_HD void add_tile(int thread, const TileMemory<kDim>& m, ThreadSums<kDim>& sums) {
+template <int kDim, int kQueries>
+XSAKE_HD void add_tile(int thread, const TileMemory<kDim, kQueries>& m, ThreadSums<kDim>& sums) {
   constexpr int kRows = ThreadSums<kDim>::kRows;
   const int i = first_row_of<kDim>(thread), c = channels_of<kDim>(thread);
   float4 sum[kRows];
   for (int a = 0; a < kRows; ++a)
     sum[a] = add_scaled({0.f, 0.f, 0.f, 0.f}, m.rescale[i + a], sums.row[a]);
 
-  for (int j = 0; j < kTile; j += 4) {
+  for (int j = 0; j < kKeys; j += 4) {
     const float4 v0 = m.key_or_value[j][c], v1 = m.key_or_value[j + 1][c];
     const float4 v2 = m.key_or_value[j + 2][c], v3 = m.key_or_value[j + 3][c];
     for (int a = 0; a < kRows; ++a) {
@@ -202,8 +208,8 @@ XSAKE_HD void add_tile(int thread, const TileMemory<kDim>& m, ThreadSums<kDim>& 
 }
 
 // Step 5, after the last tile: divide by the total weight and write the output.
-template <int kDim>
-XSAKE_HD void finish_tile(int thread, const TileMemory<kDim>& m,
+template <int kDim, int kQueries>
+XSAKE_HD void finish_tile(int thread, const TileMemory<kDim, kQueries>& m,
                           const ThreadSums<kDim>& sums, float* out) {
   const int i = first_row_of<kDim>(thread), c = channels_of<kDim>(thread);
   for (int a = 0; a < ThreadSums<kDim>::kRows; ++a) {
