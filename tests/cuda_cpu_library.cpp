@@ -42,9 +42,13 @@ static void run_tiles(const float* q, const float* k, const float* v,
         all_threads([&](int t) { score_tile(t, scale, causal, first_query, first_key, m); });
         all_threads([&](int t) {
           load_tile(t, v + key_start, m);
-          weigh_tile(t, m);
+          find_largest(t, m);
         });
-        all_threads([&](int t) { add_tile(t, m, sums[t]); });
+        all_threads([&](int t) { weigh_tile(t, m); });
+        all_threads([&](int t) {
+          update_totals(t, m);
+          add_tile(t, m, sums[t]);
+        });
       }
     }
     all_threads([&](int t) { finish_tile(t, m, sums[t], out + query_start); });

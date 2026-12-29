@@ -61,8 +61,11 @@ __global__ void attention_kernel(const float* __restrict__ q, const float* __res
       if (scores) score_tile(t, scale, causal, first_query, first_key, m);
       __syncthreads();
       load_tile(t, v + key_start, m);  // the keys are used up, reuse their memory
-      if (weighs) weigh_tile(t, m);    // only touches the scores
+      if (weighs) find_largest(t, m);  // only touches the scores
       __syncthreads();
+      if (weighs) weigh_tile(t, m);
+      __syncthreads();
+      if (weighs) update_totals(t, m);
       if (adds) add_tile(t, m, sums);
       __syncthreads();
     }

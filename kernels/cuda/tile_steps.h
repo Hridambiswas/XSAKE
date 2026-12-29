@@ -25,9 +25,11 @@ namespace xsake {
 
 constexpr int kTile = 32;      // queries per CUDA block, and keys per step
 constexpr int kThreads = 256;  // threads per CUDA block
+constexpr int kParts = kTile / 4;  // a row of scores in groups of 4, one per thread
+static_assert(kThreads == kTile * kParts, "every group of 4 scores has its thread");
 
 // The memory that all threads of a CUDA block share. For dim = 64 it is about
-// 20 KB, so three CUDA blocks fit into the 64 KB of one T4 processor at a time.
+// 23 KB, so two CUDA blocks fit into the 64 KB of one T4 processor at a time.
 template <int kDim>
 struct TileMemory {
   float4 query[kTile][kDim / 4];
@@ -36,6 +38,9 @@ struct TileMemory {
   float largest[kTile];                  // largest score so far, per query
   float total[kTile];                    // running sum of the weights, per query
   float rescale[kTile];                  // factor for the older part of the sums
+  float new_largest[kTile];              // the largest score including this tile
+  float4 part_largest[kTile][kParts / 4];  // largest score in each group of 4
+  float4 part_total[kTile][kParts / 4];    // sum of the weights in each group of 4
 };
 
 // The part of the output that one thread keeps in its own registers: the running
@@ -119,31 +124,50 @@ XSAKE_HD void score_tile(int thread, float scale, bool causal, int first_query,
   }
 }
 
-// Step 3: turn the scores into weights. One thread per query.
+// Step 3a: the largest score of each group of 4. One thread per group.
+template <int kDim>
+XSAKE_HD void find_largest(int thread, TileMemory<kDim>& m) {
+  const int i = thread / kParts, part = thread % kParts;
+  const float4 s = m.score[i][part];
+  flat(m.part_largest[i])[part] = fmaxf(fmaxf(s.x, s.y), fmaxf(s.z, s.w));
+}
+
+// Step 3b: turn the scores into weights. One thread per group of 4 again.
 //
 // All weights are relative to the largest score so far. If this tile has a
 // larger one, everything summed up before must shrink by exp(old - new).
 template <int kDim>
 XSAKE_HD void weigh_tile(int thread, TileMemory<kDim>& m) {
-  if (thread >= kTile) return;
-  const int i = thread;
-  float* score = flat(m.score[i]);
+  const int i = thread / kParts, part = thread % kParts;
   float largest = m.largest[i];
-  for (int j = 0; j < kTile; ++j) largest = fmaxf(largest, score[j]);
+  for (int p = 0; p < kParts / 4; ++p) {
+    const float4 l = m.part_largest[i][p];
+    largest = fmaxf(largest, fmaxf(fmaxf(l.x, l.y), fmaxf(l.z, l.w)));
+  }
+  const bool nothing_visible = largest == -INFINITY;
 
-  if (largest == -INFINITY) {  // no visible key yet
-    m.rescale[i] = 1.f;
-    for (int j = 0; j < kTile; ++j) score[j] = 0.f;
-    return;
+  float4 w = {0.f, 0.f, 0.f, 0.f};
+  if (!nothing_visible) {
+    const float4 s = m.score[i][part];
+    w = {expf(s.x - largest), expf(s.y - largest), expf(s.z - largest),
+         expf(s.w - largest)};
   }
-  m.rescale[i] = expf(m.largest[i] - largest);
-  float total = m.total[i] * m.rescale[i];
-  for (int j = 0; j < kTile; ++j) {
-    score[j] = expf(score[j] - largest);
-    total += score[j];
+  m.score[i][part] = w;
+  flat(m.part_total[i])[part] = w.x + w.y + w.z + w.w;
+  if (part == 0) {
+    m.rescale[i] = nothing_visible ? 1.f : expf(m.largest[i] - largest);
+    m.new_largest[i] = largest;
   }
-  m.total[i] = total;
-  m.largest[i] = largest;
+}
+
+// Step 4, first half: bring the totals up to date. One thread per query.
+template <int kDim>
+XSAKE_HD void update_totals(int thread, TileMemory<kDim>& m) {
+  if (thread >= kTile) return;
+  float total = m.total[thread] * m.rescale[thread];
+  for (int p = 0; p < kParts; ++p) total += flat(m.part_total[thread])[p];
+  m.total[thread] = total;
+  m.largest[thread] = m.new_largest[thread];
 }
 
 XSAKE_HD float4 add_scaled(float4 sum, float factor, float4 x) {
@@ -151,7 +175,7 @@ XSAKE_HD float4 add_scaled(float4 sum, float factor, float4 x) {
           sum.w + factor * x.w};
 }
 
-// Step 4: add weights x values to the running sums. The second matrix product.
+// Step 4, second half: add weights x values to the running sums. The second matrix product.
 //
 // A thread loads 4 channels of 4 values, and 4 weights for each of its queries.
 // With two queries that is 24 numbers for 32 multiplications.
