@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SLUG = "xsake-cuda-benchmark"
 CODE_FOLDERS = ["kernels", "benchmarks", "tests"]
+REQUEST = ROOT / "scripts/kaggle/gpu_run_request.txt"
 
 
 def sign_in():
@@ -40,15 +41,30 @@ def sign_in():
     sys.exit(f"Kaggle refused all {len(tokens)} tokens.")
 
 
+def pack(commit, folders):
+    """These folders of a commit, as a tar file in base64."""
+    code = subprocess.check_output(
+        ["git", "archive", "--format=tar.gz", commit, *folders], cwd=ROOT
+    )
+    return base64.b64encode(code).decode()
+
+
+def versions_to_compare(request):
+    """The lines "compare <commit> <label>" of the request file, as pairs."""
+    lines = [line.split(maxsplit=2) for line in request.splitlines()]
+    return [(words[1], words[2].strip()) for words in lines
+            if len(words) == 3 and words[0] == "compare"]
+
+
 def write_kernel(folder, user):
     """Write the script, with the committed code inside, and its settings."""
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    code = subprocess.check_output(
-        ["git", "archive", "--format=tar.gz", "HEAD", *CODE_FOLDERS], cwd=ROOT
-    )
+    versions = [(version, label, pack(version, ["kernels"]))
+                for version, label in versions_to_compare(REQUEST.read_text())]
     script = (ROOT / "scripts/kaggle/on_gpu.py").read_text()
-    script = script.replace('ARCHIVE = ""', f'ARCHIVE = "{base64.b64encode(code).decode()}"')
+    script = script.replace('ARCHIVE = ""', f'ARCHIVE = "{pack("HEAD", CODE_FOLDERS)}"')
     script = script.replace('COMMIT = ""', f'COMMIT = "{commit}"')
+    script = script.replace("VERSIONS = []", f"VERSIONS = {versions!r}")
     (folder / "on_gpu.py").write_text(script)
     (folder / "kernel-metadata.json").write_text(json.dumps({
         "id": f"{user}/{SLUG}",
