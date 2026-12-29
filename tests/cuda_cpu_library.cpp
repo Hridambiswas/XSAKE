@@ -29,8 +29,9 @@ static void run_tiles(const float* q, const float* k, const float* v,
     const int row = head * blocks + first_query / block_size;
 
     TileMemory<kDim> m;
+    ThreadSums<kDim> sums[kThreads];  // the registers of each thread
     const size_t query_start = head_start + size_t(first_query) * kDim;
-    all_threads([&](int t) { start_tile(t, q + query_start, m); });
+    all_threads([&](int t) { start_tile(t, q + query_start, m, sums[t]); });
     for (int n = row_start[row]; n < row_start[row + 1]; ++n) {
       const int block_start = kv_index[n] * block_size;
       for (int first_key = block_start; first_key < block_start + block_size;
@@ -43,10 +44,10 @@ static void run_tiles(const float* q, const float* k, const float* v,
           load_tile(t, v + key_start, m);
           weigh_tile(t, m);
         });
-        all_threads([&](int t) { add_tile(t, m); });
+        all_threads([&](int t) { add_tile(t, m, sums[t]); });
       }
     }
-    all_threads([&](int t) { finish_tile(t, m, out + query_start); });
+    all_threads([&](int t) { finish_tile(t, m, sums[t], out + query_start); });
   }
 }
 

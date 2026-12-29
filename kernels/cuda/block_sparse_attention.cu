@@ -26,6 +26,7 @@ __global__ void attention_kernel(const float* __restrict__ q, const float* __res
                                  int block_size, float scale, bool causal,
                                  int last_step, float* __restrict__ out) {
   __shared__ TileMemory<kDim> m;
+  ThreadSums<kDim> sums;
   const int t = threadIdx.x;
 
   // Which 32 queries, of which head? CUDA blocks are numbered tile by tile,
@@ -44,7 +45,7 @@ __global__ void attention_kernel(const float* __restrict__ q, const float* __res
   const bool weighs = !kTimed || last_step >= kWeighStep;
   const bool adds = !kTimed || last_step >= kAllSteps;
 
-  start_tile(t, q + query_start, m);
+  start_tile(t, q + query_start, m, sums);
   // Every step needs the finished result of the step before it, from all threads.
   __syncthreads();
 
@@ -62,11 +63,11 @@ __global__ void attention_kernel(const float* __restrict__ q, const float* __res
       load_tile(t, v + key_start, m);  // the keys are used up, reuse their memory
       if (weighs) weigh_tile(t, m);    // only touches the scores
       __syncthreads();
-      if (adds) add_tile(t, m);
+      if (adds) add_tile(t, m, sums);
       __syncthreads();
     }
   }
-  finish_tile(t, m, out + query_start);
+  finish_tile(t, m, sums, out + query_start);
 }
 
 template <bool kTimed>
