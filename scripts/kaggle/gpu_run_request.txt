@@ -1,12 +1,17 @@
 Change this file and push it to a feat/ branch to start one GPU run on Kaggle.
 At most 10 GPU hours a week. One run may take up to 60 minutes.
 A line "compare <commit> <label>" also times the kernel of that commit.
+Write "done" instead of "compare" once it was timed.
 
 Run 1, 28 December 2026: first test of the kernel on a T4, and the first benchmark
 
 Run 2, 29 December 2026: where does the time go, and what does each change gain
-compare 4112956 before
-compare b5a906a 2x2 scores
-compare 50bb953 sums in registers
-compare 4df73e4 shared softmax
+done 4112956 before
+done b5a906a 2x2 scores
+done 50bb953 sums in registers
+done 4df73e4 shared softmax
+done cca189d 64 queries
+
+Run 3, 29 December 2026: is the slow scoring step a conflict of memory banks
 compare cca189d 64 queries
+compare fcc9598 keys by channel
