@@ -3,3 +3,10 @@ At most 10 GPU hours a week. One run may take up to 60 minutes.
 A line "compare <commit> <label>" also times the kernel of that commit.
 
 Run 1, 28 December 2026: first test of the kernel on a T4, and the first benchmark
+
+Run 2, 29 December 2026: where does the time go, and what does each change gain
+compare 4112956 before
+compare b5a906a 2x2 scores
+compare 50bb953 sums in registers
+compare 4df73e4 shared softmax
+compare cca189d 64 queries
