@@ -39,10 +39,10 @@ static void run_tiles(const float* q, const float* k, const float* v,
            first_key += kKeys) {
         if (causal && first_key >= first_query + kQueries) break;
         const size_t key_start = head_start + size_t(first_key) * kDim;
-        all_threads([&](int t) { load_tile(t, k + key_start, m); });
+        all_threads([&](int t) { load_keys(t, k + key_start, m); });
         all_threads([&](int t) { score_tile(t, scale, causal, first_query, first_key, m); });
         all_threads([&](int t) {
-          load_tile(t, v + key_start, m);
+          load_values(t, v + key_start, m);
           find_largest(t, m);
         });
         all_threads([&](int t) { weigh_tile(t, m); });
