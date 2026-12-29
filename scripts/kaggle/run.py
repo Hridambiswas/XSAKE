@@ -113,7 +113,7 @@ def main():
         sys.exit(f"Kaggle did not start the run: {response.error}")
 
     kernel = f"{user}/{SLUG}"
-    status = wait(api, kernel, args.minutes + 30)   # it can wait in a queue first
+    status = wait(api, kernel, args.minutes + 90)   # it can wait in a queue first
     api.kernels_output(kernel, path=str(args.out), force=True, quiet=True)
     print(f"Finished with status {status}.")
     if status != "COMPLETE":
