@@ -15,13 +15,16 @@
 
 namespace xsake {
 
-template <int kDim>
+// kTimed is only for finding out where the time goes. Then every round stops after
+// last_step, and the output is wrong. In the normal kernel, kTimed is false and
+// the compiler removes these checks.
+template <int kDim, bool kTimed>
 __global__ void attention_kernel(const float* __restrict__ q, const float* __restrict__ k,
                                  const float* __restrict__ v,
                                  const int* __restrict__ row_start,
                                  const int* __restrict__ kv_index, int heads, int seq,
                                  int block_size, float scale, bool causal,
-                                 float* __restrict__ out) {
+                                 int last_step, float* __restrict__ out) {
   __shared__ TileMemory<kDim> m;
   const int t = threadIdx.x;
 
@@ -37,6 +40,10 @@ __global__ void attention_kernel(const float* __restrict__ q, const float* __res
   const int row = head * (seq / block_size) + first_query / block_size;
   const int row_end = row_start[row + 1];
 
+  const bool scores = !kTimed || last_step >= kScoreStep;
+  const bool weighs = !kTimed || last_step >= kWeighStep;
+  const bool adds = !kTimed || last_step >= kAllSteps;
+
   start_tile(t, q + query_start, m);
   // Every step needs the finished result of the step before it, from all threads.
   __syncthreads();
@@ -50,34 +57,42 @@ __global__ void attention_kernel(const float* __restrict__ q, const float* __res
 
       load_tile(t, k + key_start, m);
       __syncthreads();
-      score_tile(t, scale, causal, first_query, first_key, m);
+      if (scores) score_tile(t, scale, causal, first_query, first_key, m);
       __syncthreads();
       load_tile(t, v + key_start, m);  // the keys are used up, reuse their memory
-      weigh_tile(t, m);                // only touches the scores
+      if (weighs) weigh_tile(t, m);    // only touches the scores
       __syncthreads();
-      add_tile(t, m);
+      if (adds) add_tile(t, m);
       __syncthreads();
     }
   }
   finish_tile(t, m, out + query_start);
 }
 
-void block_sparse_attention(const float* q, const float* k, const float* v,
-                            const int* row_start, const int* kv_index, int batch,
-                            int heads, int seq, int dim, int block_size, float scale,
-                            bool causal, float* out, void* cuda_stream) {
+template <bool kTimed>
+void launch(const float* q, const float* k, const float* v, const int* row_start,
+            const int* kv_index, int batch, int heads, int seq, int dim, int block_size,
+            float scale, bool causal, float* out, cudaStream_t stream, int last_step) {
   const int cuda_blocks = batch * heads * (seq / kTile);
-  const auto stream = static_cast<cudaStream_t>(cuda_stream);
   // The width is a template argument so the compiler can unroll the inner loops.
   if (dim == 32) {
-    attention_kernel<32><<<cuda_blocks, kThreads, 0, stream>>>(
-        q, k, v, row_start, kv_index, heads, seq, block_size, scale, causal, out);
+    attention_kernel<32, kTimed><<<cuda_blocks, kThreads, 0, stream>>>(
+        q, k, v, row_start, kv_index, heads, seq, block_size, scale, causal, last_step, out);
   } else if (dim == 64) {
-    attention_kernel<64><<<cuda_blocks, kThreads, 0, stream>>>(
-        q, k, v, row_start, kv_index, heads, seq, block_size, scale, causal, out);
+    attention_kernel<64, kTimed><<<cuda_blocks, kThreads, 0, stream>>>(
+        q, k, v, row_start, kv_index, heads, seq, block_size, scale, causal, last_step, out);
   } else {
     throw std::runtime_error("dim must be 32 or 64");
   }
+}
+
+void block_sparse_attention(const float* q, const float* k, const float* v,
+                            const int* row_start, const int* kv_index, int batch,
+                            int heads, int seq, int dim, int block_size, float scale,
+                            bool causal, float* out, void* cuda_stream, int last_step) {
+  const auto start = last_step == kAllSteps ? launch<false> : launch<true>;
+  start(q, k, v, row_start, kv_index, batch, heads, seq, dim, block_size, scale, causal,
+        out, static_cast<cudaStream_t>(cuda_stream), last_step);
   const cudaError_t error = cudaGetLastError();
   if (error != cudaSuccess)
     throw std::runtime_error(std::string("CUDA launch failed: ") + cudaGetErrorString(error));
