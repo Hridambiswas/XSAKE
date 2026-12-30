@@ -18,5 +18,11 @@ done cca189d 64 queries
 done fcc9598 keys by channel
 
 Run 4, 30 December 2026: float16 on the tensor cores, correct and how fast
+stopped 1c16c6a tensor cores
+stopped 62f9cb2 scores in registers
+
+Run 5, 30 December 2026: the same again, as run 4 stopped before the benchmark because of
+a test that asked too much of float32
 compare16 1c16c6a tensor cores
 compare16 62f9cb2 scores in registers
+compare16 d979ab7 keys and values together
