@@ -29,6 +29,7 @@ orbax_checkpoints/
 .DS_Store
 *.log
 *.prof
+smoke_test_result.json
 
 /tmp/
 __jax_cache__/
