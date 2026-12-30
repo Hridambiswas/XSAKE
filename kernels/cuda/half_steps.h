@@ -26,13 +26,11 @@ XSAKE_HD constexpr int threads_per_half_tile(int size) { return size * 8; }
 // For kSize = 64 and dim = 64 it is 45 KB of the 64 KB that one T4 processor has.
 template <int kDim, int kSize>
 struct alignas(32) HalfMemory {   // the tensor cores need 32 byte alignment
-  half query[kSize][kDim];
-  half key[kSize][kDim];
-  half value[kSize][kDim];
+  Tiled<half, kSize, kDim> query, key, value;
   union {
-    float score[kSize][kSize];
-    half weight[kSize][kSize];  // written when every score is in a register
-    float table[kSize][kDim];   // only used before the first round and after the last
+    Tiled<float, kSize, kSize> score;
+    Tiled<half, kSize, kSize> weight;  // written when every score is in a register
+    Tiled<float, kSize, kDim> table;   // only before the first round and after the last
   };
   float part_largest[kSize][8];  // largest score of each thread
   float part_total[kSize][8];    // sum of the weights of each thread
@@ -77,7 +75,7 @@ struct Part {
 template <int kDim, int kSize>
 XSAKE_DEVICE void load_queries(int thread, const half* query, HalfMemory<kDim, kSize>& m) {
   for (int e = thread; e < kSize * kDim / 8; e += threads_per_half_tile(kSize))
-    write_8(&m.query[0][0] + e * 8, read_8(query + e * 8));
+    write_8(&m.query.at(e * 8 / kDim, e * 8 % kDim), read_8(query + e * 8));
 }
 
 // Step 1: load the keys and the values together. The main memory of the GPU takes long
@@ -88,8 +86,8 @@ XSAKE_DEVICE void load_half(int thread, const half* key, const half* value,
                             HalfMemory<kDim, kSize>& m) {
   for (int e = thread; e < kSize * kDim / 8; e += threads_per_half_tile(kSize)) {
     const Eight k = read_8(key + e * 8), v = read_8(value + e * 8);
-    write_8(&m.key[0][0] + e * 8, k);
-    write_8(&m.value[0][0] + e * 8, v);
+    write_8(&m.key.at(e * 8 / kDim, e * 8 % kDim), k);
+    write_8(&m.value.at(e * 8 / kDim, e * 8 % kDim), v);
   }
 }
 
@@ -98,7 +96,7 @@ template <int kDim, int kSize>
 XSAKE_DEVICE void start_half(int thread, const half* query, HalfMemory<kDim, kSize>& m) {
   load_queries(thread, query, m);
   for (int e = thread; e < kSize * kDim; e += threads_per_half_tile(kSize))
-    m.table[e / kDim][e % kDim] = float(e / kDim);
+    m.table.at(e / kDim, e % kDim) = float(e / kDim);
   if (thread < kSize) {
     m.largest[thread] = -INFINITY;
     m.total[thread] = 0.f;
@@ -112,7 +110,7 @@ XSAKE_DEVICE void start_half_sums(int thread, const HalfMemory<kDim, kSize>& m,
   const Part<kSize, kDim> part(thread);
   if (!part.exists) return;
   for (float& x : sums.sum.x) x = 0.f;
-  warp_load(thread % 32, &m.table[part.row][part.column], kDim, sums.query);
+  warp_load(thread % 32, &m.table.at(part.row, part.column), kStride, sums.query);
 }
 
 // Step 2: scores = queries x keys, without the scale.
@@ -123,9 +121,9 @@ XSAKE_DEVICE void score_half(int thread, HalfMemory<kDim, kSize>& m) {
   WarpPart dot;
   for (float& x : dot.x) x = 0.f;
   for (int c = 0; c < kDim; c += 16)
-    warp_multiply_add<true>(thread % 32, &m.query[part.row][c], kDim,
-                            &m.key[part.column][c], kDim, dot);
-  warp_store(thread % 32, &m.score[part.row][part.column], kSize, dot);
+    warp_multiply_add<true>(thread % 32, &m.query.at(part.row, c), kStride,
+                            &m.key.at(part.column, c), kStride, dot);
+  warp_store(thread % 32, &m.score.at(part.row, part.column), kStride, dot);
 }
 
 // Step 3: scale the scores, hide the future and find the largest score.
@@ -136,11 +134,15 @@ XSAKE_DEVICE void find_largest_half(int thread, float scale, bool causal, int fi
   constexpr int kShare = kSize / 8;
   const int i = thread / 8, part = thread % 8;
   float largest = -INFINITY;
-  for (int n = 0; n < kShare; ++n) {
-    const int j = part * kShare + n;
-    const bool in_the_future = causal && first_key + j > first_query + i;
-    scores.x[n] = in_the_future ? -INFINITY : m.score[i][j] * scale;
-    largest = fmaxf(largest, scores.x[n]);
+  for (int group = 0; group < kShare; group += 4) {
+    float4 four = read_4(&m.score.at(i, part * kShare + group));
+    for (int n = 0; n < 4; ++n) {
+      const int j = part * kShare + group + n;
+      const bool in_the_future = causal && first_key + j > first_query + i;
+      const float score = in_the_future ? -INFINITY : (&four.x)[n] * scale;
+      scores.x[group + n] = score;
+      largest = fmaxf(largest, score);
+    }
   }
   m.part_largest[i][part] = largest;
 }
@@ -159,10 +161,14 @@ XSAKE_DEVICE void weigh_half(int thread, const HalfScores<kSize>& scores,
   const bool nothing_visible = largest == -INFINITY;
 
   float total = 0.f;
-  for (int n = 0; n < kShare; ++n) {
-    const half w = to_half(nothing_visible ? 0.f : expf(scores.x[n] - largest));
-    m.weight[i][part * kShare + n] = w;
-    total += to_float(w);
+  for (int group = 0; group < kShare; group += 4) {
+    alignas(8) half weights[4];
+    for (int n = 0; n < 4; ++n) {
+      const float score = scores.x[group + n];
+      weights[n] = to_half(nothing_visible ? 0.f : expf(score - largest));
+      total += to_float(weights[n]);
+    }
+    write_4(&m.weight.at(i, part * kShare + group), weights);
   }
   m.part_total[i][part] = total;
   if (part == 0) {
@@ -188,8 +194,8 @@ XSAKE_DEVICE void add_half(int thread, const HalfMemory<kDim, kSize>& m, HalfSum
   if (!part.exists) return;
   for (int n = 0; n < 8; ++n) sums.sum.x[n] *= m.rescale[int(sums.query.x[n])];
   for (int j = 0; j < kSize; j += 16)
-    warp_multiply_add<false>(thread % 32, &m.weight[part.row][j], kSize,
-                             &m.value[j][part.column], kDim, sums.sum);
+    warp_multiply_add<false>(thread % 32, &m.weight.at(part.row, j), kStride,
+                             &m.value.at(j, part.column), kStride, sums.sum);
 }
 
 // Step 6, first half: divide by the total weight and leave the registers.
@@ -201,14 +207,14 @@ XSAKE_DEVICE void divide_half(int thread, HalfMemory<kDim, kSize>& m, HalfSums& 
     const float total = m.total[int(sums.query.x[n])];
     sums.sum.x[n] = total > 0.f ? sums.sum.x[n] / total : 0.f;
   }
-  warp_store(thread % 32, &m.table[part.row][part.column], kDim, sums.sum);
+  warp_store(thread % 32, &m.table.at(part.row, part.column), kStride, sums.sum);
 }
 
 // Step 6, second half: write the output.
 template <int kDim, int kSize>
 XSAKE_DEVICE void write_half(int thread, const HalfMemory<kDim, kSize>& m, half* out) {
   for (int e = thread; e < kSize * kDim; e += threads_per_half_tile(kSize))
-    out[e] = to_half(m.table[e / kDim][e % kDim]);
+    out[e] = to_half(m.table.at(e / kDim, e % kDim));
 }
 
 }  // namespace xsake
