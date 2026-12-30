@@ -1,0 +1,96 @@
+// Products of 16 x 16 matrices on the tensor cores.
+//
+// All 32 threads of a warp call these functions together, with the same pointers. On
+// the GPU they use NVIDIA's wmma functions. For the tests there is a plain version
+// for the CPU, where each call does the share of one thread.
+#pragma once
+
+#ifdef __CUDACC__
+#include <cuda_fp16.h>
+#include <mma.h>
+#define XSAKE_DEVICE __device__ __forceinline__
+#else
+#define XSAKE_DEVICE inline
+#endif
+
+namespace xsake {
+
+#ifdef __CUDACC__
+using half = __half;
+XSAKE_DEVICE half to_half(float x) { return __float2half(x); }
+XSAKE_DEVICE float to_float(half x) { return __half2float(x); }
+
+// Copy 8 numbers with one 16 byte load and one 16 byte store.
+XSAKE_DEVICE void copy_8(half* target, const half* source) {
+  *reinterpret_cast<float4*>(target) = *reinterpret_cast<const float4*>(source);
+}
+
+// One thread's 8 numbers of a 16 x 16 float32 matrix. NVIDIA doesn't say which 8
+// they are, only that it is the same for every matrix of this type.
+using WarpPart = nvcuda::wmma::fragment<nvcuda::wmma::accumulator, 16, 16, 16, float>;
+
+// Read or write a 16 x 16 part of a table. A row of the table has `stride` numbers.
+XSAKE_DEVICE void warp_load(int, const float* source, int stride, WarpPart& x) {
+  nvcuda::wmma::load_matrix_sync(x, source, stride, nvcuda::wmma::mem_row_major);
+}
+XSAKE_DEVICE void warp_store(int, float* target, int stride, const WarpPart& x) {
+  nvcuda::wmma::store_matrix_sync(target, x, stride, nvcuda::wmma::mem_row_major);
+}
+
+// sum += a x b, or a x b transposed. a and b are 16 x 16 parts of float16 tables.
+// The products are added up in float32.
+template <bool kTransposed>
+XSAKE_DEVICE void warp_multiply_add(int, const half* a, int a_stride, const half* b,
+                                    int b_stride, WarpPart& sum) {
+  using namespace nvcuda::wmma;
+  fragment<matrix_a, 16, 16, 16, half, row_major> a_part;
+  load_matrix_sync(a_part, a, a_stride);
+  if constexpr (kTransposed) {  // a transposed matrix is one stored by column
+    fragment<matrix_b, 16, 16, 16, half, col_major> b_part;
+    load_matrix_sync(b_part, b, b_stride);
+    mma_sync(sum, a_part, b_part, sum);
+  } else {
+    fragment<matrix_b, 16, 16, 16, half, row_major> b_part;
+    load_matrix_sync(b_part, b, b_stride);
+    mma_sync(sum, a_part, b_part, sum);
+  }
+}
+
+#else
+
+using half = _Float16;
+inline half to_half(float x) { return half(x); }
+inline float to_float(half x) { return float(x); }
+inline void copy_8(half* target, const half* source) {
+  for (int n = 0; n < 8; ++n) target[n] = source[n];
+}
+
+// Here lane t holds the numbers t, t + 32, t + 64, ... The kernel must work with any
+// layout, and this one is easy to get wrong by accident.
+struct WarpPart {
+  float x[8];
+};
+inline int row_of(int lane, int n) { return (lane + 32 * n) / 16; }
+inline int column_of(int lane, int n) { return (lane + 32 * n) % 16; }
+
+inline void warp_load(int lane, const float* source, int stride, WarpPart& part) {
+  for (int n = 0; n < 8; ++n)
+    part.x[n] = source[row_of(lane, n) * stride + column_of(lane, n)];
+}
+inline void warp_store(int lane, float* target, int stride, const WarpPart& part) {
+  for (int n = 0; n < 8; ++n)
+    target[row_of(lane, n) * stride + column_of(lane, n)] = part.x[n];
+}
+template <bool kTransposed>
+inline void warp_multiply_add(int lane, const half* a, int a_stride, const half* b,
+                              int b_stride, WarpPart& sum) {
+  for (int n = 0; n < 8; ++n) {
+    const int i = row_of(lane, n), j = column_of(lane, n);
+    for (int k = 0; k < 16; ++k)
+      sum.x[n] += float(a[i * a_stride + k]) *
+                  float(kTransposed ? b[j * b_stride + k] : b[k * b_stride + j]);
+  }
+}
+#endif
+
+}  // namespace xsake

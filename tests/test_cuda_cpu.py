@@ -18,6 +18,7 @@ from kernels.pallas.sparse_attention import sparse_attention_reference
 
 pytestmark = pytest.mark.skipif(shutil.which("g++") is None, reason="needs g++")
 
+HALVES = np.ctypeslib.ndpointer(np.float16, flags="C")
 FLOATS = np.ctypeslib.ndpointer(np.float32, flags="C")
 INTS = np.ctypeslib.ndpointer(np.int32, flags="C")
 BYTES = np.ctypeslib.ndpointer(np.uint8, flags="C")
@@ -50,14 +51,18 @@ def _reference(library, q, k, v, mask, block_size, causal=False):
 
 
 def _tiles(library, q, k, v, mask, block_size, causal=False):
-    """Run the steps of the CUDA kernel, one thread after the other."""
+    """Run the steps of the CUDA kernel for this dtype, one thread after the other."""
     batch, heads, seq, dim = q.shape
     kept = list_kept_blocks(mask, heads)
     out = np.empty_like(q)
-    library.xsake_tiles.argtypes = (
-        [FLOATS] * 3 + [INTS] * 2 + [ctypes.c_int] * 5 + [ctypes.c_float, ctypes.c_int, FLOATS]
+    if q.dtype == np.float16:
+        run, numbers = library.xsake_half_tiles, HALVES
+    else:
+        run, numbers = library.xsake_tiles, FLOATS
+    run.argtypes = (
+        [numbers] * 3 + [INTS] * 2 + [ctypes.c_int] * 5 + [ctypes.c_float, ctypes.c_int, numbers]
     )
-    failed = library.xsake_tiles(
+    failed = run(
         q, k, v, kept.row_start, kept.kv_index, batch, heads, seq, dim, block_size,
         dim ** -0.5, causal, out,
     )
@@ -142,6 +147,68 @@ def test_tiles_give_zeros_when_nothing_is_kept(library):
 def test_skipped_blocks_are_never_read(library):
     """Compute and then mask would let the NaN through, as NaN * 0 is NaN."""
     q, k, v = _inputs()
+    mask = _hads_mask(4, 256, 64)
+    mask[:, :, 1] = False
+    expected = _tiles(library, q, k, v, mask, 64)
+    k[:, :, 64:128] = np.nan
+    v[:, :, 64:128] = np.nan
+    np.testing.assert_array_equal(_tiles(library, q, k, v, mask, 64), expected)
+
+
+# The steps for float16 inputs. The reference gets the same rounded inputs in float32.
+
+def _half_inputs(**sizes):
+    return tuple(x.astype(np.float16) for x in _inputs(**sizes))
+
+
+def _half_reference(library, q, k, v, *args):
+    q, k, v = (x.astype(np.float32) for x in (q, k, v))
+    return _reference(library, q, k, v, *args)
+
+
+@pytest.mark.parametrize("causal", [False, True])
+@pytest.mark.parametrize("block_size", [32, 64, 128])
+@pytest.mark.parametrize("dim", [32, 64])
+def test_half_tiles_match_the_reference(library, dim, block_size, causal):
+    q, k, v = _half_inputs(seq=512, dim=dim)
+    mask = _hads_mask(4, 512, block_size)
+    expected = _half_reference(library, q, k, v, mask, block_size, causal)
+    actual = _tiles(library, q, k, v, mask, block_size, causal)
+    # float16 has steps of 0.001 between 1 and 2, and the weights are rounded too
+    np.testing.assert_allclose(actual, expected, atol=2e-3)
+
+
+def test_half_tiles_survive_scores_too_large_for_float16(library):
+    q, k, v = _half_inputs()
+    q, k = q * np.float16(100), k * np.float16(100)
+    largest = np.abs(np.einsum("bhid,bhjd->bhij", q.astype(np.float32), k.astype(np.float32))).max()
+    assert largest > np.finfo(np.float16).max
+    mask = _hads_mask(4, 256, 64)
+    actual = _tiles(library, q, k, v, mask, 64)
+    expected = _half_reference(library, q, k, v, mask, 64)
+    np.testing.assert_allclose(actual, expected, atol=2e-3)
+
+
+def test_half_tiles_stay_exact_for_long_inputs(library):
+    """All weights are 1 here. A float16 total could not count further than 2048."""
+    q, k, v = _half_inputs(batch=1, heads=1, seq=4096)
+    q[:] = 0
+    v[:] = 1
+    mask = np.ones((1, 64, 64), dtype=bool)
+    np.testing.assert_array_equal(_tiles(library, q, k, v, mask, 64), v)
+
+
+def test_half_tiles_give_zeros_when_nothing_is_kept(library):
+    q, k, v = _half_inputs()
+    mask = np.ones((4, 4, 4), dtype=bool)
+    mask[1, 2] = False
+    out = _tiles(library, q, k, v, mask, 64)
+    assert (out[:, 1, 128:192] == 0).all()
+    assert (out[:, 0] != 0).any()
+
+
+def test_half_tiles_never_read_skipped_blocks(library):
+    q, k, v = _half_inputs()
     mask = _hads_mask(4, 256, 64)
     mask[:, :, 1] = False
     expected = _tiles(library, q, k, v, mask, 64)
