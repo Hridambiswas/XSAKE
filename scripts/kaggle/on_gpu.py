@@ -27,8 +27,8 @@ CODE = Path("/kaggle/tmp/xsake")
 ROUNDS = 2   # time all versions twice, so a GPU that slows down over time shows up
 
 
-def run(log_name, *command, folder=CODE):
-    """Run a command, show its output and keep it as a log. Stop if it fails."""
+def run(log_name, *command, folder=CODE, stop=True):
+    """Run a command, show its output and keep it as a log. Return if it worked."""
     print("$", " ".join(command), flush=True)
     with open(LOGS / log_name, "a") as log:
         process = subprocess.Popen(
@@ -37,8 +37,10 @@ def run(log_name, *command, folder=CODE):
         for line in process.stdout:
             print(line, end="", flush=True)
             log.write(line)
-    if process.wait() != 0:
+    worked = process.wait() == 0
+    if stop and not worked:
         sys.exit(f"failed: {' '.join(command)}")
+    return worked
 
 
 def unpack(archive, folder):
@@ -77,10 +79,17 @@ os.environ["PATH"] += ":/usr/local/cuda/bin"
 run("nvidia_smi.txt", "nvidia-smi")
 run("nvcc.txt", "nvcc", "--version")
 run("build.txt", sys.executable, "kernels/cuda/build.py")
-run("tests.txt", sys.executable, "-m", "pytest", "-v", "-p", "no:cacheprovider",
-    "tests/test_cuda_torch.py", "tests/test_cuda_cpu.py", "tests/test_kept_blocks.py")
+# A run waits about an hour in the queue, so a failed test doesn't stop the benchmark.
+# The run still counts as failed at the end.
+tests_passed = run(
+    "tests.txt", sys.executable, "-m", "pytest", "-v", "-p", "no:cacheprovider",
+    "tests/test_cuda_torch.py", "tests/test_cuda_cpu.py", "tests/test_kept_blocks.py",
+    stop=False,
+)
 if VERSIONS:
     compare_versions()
 run("benchmark.txt", sys.executable, "-m", "benchmarks.cuda_benchmark", "--out", str(LOGS))
 run("summary.md", sys.executable, "-m", "benchmarks.cuda_summary",
     str(LOGS / "cuda_benchmark.jsonl"))
+if not tests_passed:
+    sys.exit("some tests failed, see tests.txt")
