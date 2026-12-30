@@ -1,0 +1,90 @@
+tensor cores           1024 none    torch       0.37 ms
+tensor cores           1024 none    add         2.16 ms
+tensor cores           1024 heavy   add         0.90 ms
+tensor cores           4096 none    torch       4.05 ms
+tensor cores           4096 none    add        18.38 ms
+tensor cores           4096 heavy   add         3.36 ms
+tensor cores           8192 none    torch      15.93 ms
+tensor cores           8192 none    add        71.42 ms
+tensor cores           8192 heavy   add        10.50 ms
+tensor cores           8192 none    load        6.46 ms
+tensor cores           8192 none    score      33.13 ms
+tensor cores           8192 none    weigh      48.30 ms
+tensor cores          16384 none    torch      64.43 ms
+tensor cores          16384 none    add       283.02 ms
+tensor cores          16384 heavy   add        36.88 ms
+scores in registers    1024 none    torch       0.37 ms
+scores in registers    1024 none    add         1.96 ms
+scores in registers    1024 heavy   add         0.84 ms
+scores in registers    4096 none    torch       5.02 ms
+scores in registers    4096 none    add        16.70 ms
+scores in registers    4096 heavy   add         3.05 ms
+scores in registers    8192 none    torch      16.86 ms
+scores in registers    8192 none    add        65.35 ms
+scores in registers    8192 heavy   add         9.77 ms
+scores in registers    8192 none    load        6.65 ms
+scores in registers    8192 none    score      33.41 ms
+scores in registers    8192 none    weigh      42.86 ms
+scores in registers   16384 none    torch      67.04 ms
+scores in registers   16384 none    add       263.69 ms
+scores in registers   16384 heavy   add        34.52 ms
+keys and values together   1024 none    torch       0.45 ms
+keys and values together   1024 none    add         2.38 ms
+keys and values together   1024 heavy   add         1.01 ms
+keys and values together   4096 none    torch       6.15 ms
+keys and values together   4096 none    add        16.93 ms
+keys and values together   4096 heavy   add         3.14 ms
+keys and values together   8192 none    torch      17.39 ms
+keys and values together   8192 none    add        66.10 ms
+keys and values together   8192 heavy   add         9.91 ms
+keys and values together   8192 none    load        5.98 ms
+keys and values together   8192 none    score      32.01 ms
+keys and values together   8192 none    weigh      43.99 ms
+keys and values together  16384 none    torch      70.31 ms
+keys and values together  16384 none    add       267.34 ms
+keys and values together  16384 heavy   add        35.13 ms
+tensor cores           1024 none    torch       0.38 ms
+tensor cores           1024 none    add         2.16 ms
+tensor cores           1024 heavy   add         0.90 ms
+tensor cores           4096 none    torch       4.51 ms
+tensor cores           4096 none    add        19.29 ms
+tensor cores           4096 heavy   add         3.54 ms
+tensor cores           8192 none    torch      17.97 ms
+tensor cores           8192 none    add        75.74 ms
+tensor cores           8192 heavy   add        11.27 ms
+tensor cores           8192 none    load        7.01 ms
+tensor cores           8192 none    score      34.72 ms
+tensor cores           8192 none    weigh      51.90 ms
+tensor cores          16384 none    torch      72.85 ms
+tensor cores          16384 none    add       305.07 ms
+tensor cores          16384 heavy   add        40.11 ms
+scores in registers    1024 none    torch       0.44 ms
+scores in registers    1024 none    add         2.36 ms
+scores in registers    1024 heavy   add         1.00 ms
+scores in registers    4096 none    torch       6.03 ms
+scores in registers    4096 none    add        18.14 ms
+scores in registers    4096 heavy   add         3.37 ms
+scores in registers    8192 none    torch      19.13 ms
+scores in registers    8192 none    add        71.05 ms
+scores in registers    8192 heavy   add        10.59 ms
+scores in registers    8192 none    load        7.29 ms
+scores in registers    8192 none    score      36.06 ms
+scores in registers    8192 none    weigh      46.44 ms
+scores in registers   16384 none    torch      75.37 ms
+scores in registers   16384 none    add       287.40 ms
+scores in registers   16384 heavy   add        37.73 ms
+keys and values together   1024 none    torch       0.37 ms
+keys and values together   1024 none    add         1.94 ms
+keys and values together   1024 heavy   add         0.83 ms
+keys and values together   4096 none    torch       5.01 ms
+keys and values together   4096 none    add        18.25 ms
+keys and values together   4096 heavy   add         3.40 ms
+keys and values together   8192 none    torch      19.24 ms
+keys and values together   8192 none    add        71.15 ms
+keys and values together   8192 heavy   add        10.68 ms
+keys and values together   8192 none    load        6.46 ms
+keys and values together   8192 none    score      34.18 ms
+keys and values together   8192 none    weigh      47.28 ms
+keys and values together  16384 none    torch      75.34 ms
+keys and values together  16384 none    add       278.17 ms
+keys and values together  16384 heavy   add        36.56 ms
