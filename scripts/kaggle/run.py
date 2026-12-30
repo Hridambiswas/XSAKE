@@ -50,17 +50,21 @@ def pack(commit, folders):
 
 
 def versions_to_compare(request):
-    """The lines "compare <commit> <label>" of the request file, as pairs."""
+    """
+    The lines "compare <commit> <label>" of the request file, as (commit, label, dtype).
+    A line that starts with "compare16" asks for float16.
+    """
+    dtypes = {"compare": "float32", "compare16": "float16"}
     lines = [line.split(maxsplit=2) for line in request.splitlines()]
-    return [(words[1], words[2].strip()) for words in lines
-            if len(words) == 3 and words[0] == "compare"]
+    return [(words[1], words[2].strip(), dtypes[words[0]]) for words in lines
+            if len(words) == 3 and words[0] in dtypes]
 
 
 def write_kernel(folder, user):
     """Write the script, with the committed code inside, and its settings."""
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    versions = [(version, label, pack(version, ["kernels"]))
-                for version, label in versions_to_compare(REQUEST.read_text())]
+    versions = [(version, label, dtype, pack(version, ["kernels"]))
+                for version, label, dtype in versions_to_compare(REQUEST.read_text())]
     script = (ROOT / "scripts/kaggle/on_gpu.py").read_text()
     script = script.replace('ARCHIVE = ""', f'ARCHIVE = "{pack("HEAD", CODE_FOLDERS)}"')
     script = script.replace('COMMIT = ""', f'COMMIT = "{commit}"')

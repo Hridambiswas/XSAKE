@@ -1,6 +1,7 @@
 Change this file and push it to a feat/ branch to start one GPU run on Kaggle.
 At most 10 GPU hours a week. One run may take up to 60 minutes.
 A line "compare <commit> <label>" also times the kernel of that commit.
+With "compare16" it does so in float16.
 Write "done" instead of "compare" once it was timed.
 
 Run 1, 28 December 2026: first test of the kernel on a T4, and the first benchmark
@@ -13,5 +14,15 @@ done 4df73e4 shared softmax
 done cca189d 64 queries
 
 Run 3, 29 December 2026: is the slow scoring step a conflict of memory banks
-compare cca189d 64 queries
-compare fcc9598 keys by channel
+done cca189d 64 queries
+done fcc9598 keys by channel
+
+Run 4, 30 December 2026: float16 on the tensor cores, correct and how fast
+stopped 1c16c6a tensor cores
+stopped 62f9cb2 scores in registers
+
+Run 5, 30 December 2026: the same again, as run 4 stopped before the benchmark because of
+a test that asked too much of float32
+done 1c16c6a tensor cores
+done 62f9cb2 scores in registers
+done d979ab7 keys and values together

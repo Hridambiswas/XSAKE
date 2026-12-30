@@ -13,11 +13,12 @@ def test_versions_are_read_from_the_request():
     request = (
         'A line "compare <commit> <label>" also times the kernel of that commit.\n'
         "compare abc1234 before\n"
-        "compare def5678 sums in registers \n"
+        "compare16 def5678 sums in registers \n"
+        "done 1234567 an older one\n"
         "Run 2: compare several versions\n"
     )
     assert kaggle_run.versions_to_compare(request) == [
-        ("abc1234", "before"), ("def5678", "sums in registers"),
+        ("abc1234", "before", "float32"), ("def5678", "sums in registers", "float16"),
     ]
 
 
@@ -26,7 +27,7 @@ def test_no_versions_is_fine():
 
 
 def test_the_script_gets_the_code_and_the_versions(tmp_path, monkeypatch):
-    monkeypatch.setattr(kaggle_run, "versions_to_compare", lambda _: [("HEAD", "it's new")])
+    monkeypatch.setattr(kaggle_run, "versions_to_compare", lambda _: [("HEAD", "it's new", "float16")])
     kaggle_run.write_kernel(tmp_path, "someone")
     script = (tmp_path / "on_gpu.py").read_text()
     compile(script, "on_gpu.py", "exec")
@@ -36,5 +37,5 @@ def test_the_script_gets_the_code_and_the_versions(tmp_path, monkeypatch):
             exec(line, values)
     assert len(values["COMMIT"]) == 40
     assert values["ARCHIVE"]
-    [(commit, label, archive)] = values["VERSIONS"]
-    assert (commit, label) == ("HEAD", "it's new") and archive
+    [(commit, label, dtype, archive)] = values["VERSIONS"]
+    assert (commit, label, dtype) == ("HEAD", "it's new", "float16") and archive

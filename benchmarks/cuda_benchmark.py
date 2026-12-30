@@ -57,21 +57,26 @@ def torch_attention(dtype=torch.float32, mask=None):
     return lambda q, k, v: F.scaled_dot_product_attention(q, k, v, attn_mask=mask), dtype
 
 
-def our_attention(mask):
-    return BlockSparseAttention(mask, HEADS, BLOCK_SIZE), torch.float32
+def our_attention(mask, dtype=torch.float32):
+    return BlockSparseAttention(mask, HEADS, BLOCK_SIZE), dtype
 
 
 def methods_for(seq):
     """Yield (name, sparsity level, block mask or None, function that sets it up)."""
+    half = torch.float16
     everything = np.ones((HEADS, seq // BLOCK_SIZE, seq // BLOCK_SIZE), dtype=bool)
     yield "torch dense fp32", None, None, lambda: torch_attention()
-    yield "torch dense fp16", None, None, lambda: torch_attention(torch.float16)
+    yield "torch dense fp16", None, None, lambda: torch_attention(half)
     yield "ours, nothing skipped", None, everything, lambda: our_attention(everything)
+    yield "ours fp16, nothing skipped", None, everything, lambda: our_attention(everything, half)
     for level in SPARSITY_LEVELS:
         hads, fixed = hads_mask(seq, level), fixed_mask(seq, level)
         yield "torch with HADS mask", level, hads, lambda m=hads: torch_attention(mask=m)
+        yield "torch fp16 with HADS mask", level, hads, lambda m=hads: torch_attention(half, m)
         yield "ours, HADS mask", level, hads, lambda m=hads: our_attention(m)
+        yield "ours fp16, HADS mask", level, hads, lambda m=hads: our_attention(m, half)
         yield "ours, fixed mask", level, fixed, lambda m=fixed: our_attention(m)
+        yield "ours fp16, fixed mask", level, fixed, lambda m=fixed: our_attention(m, half)
 
 
 def measure(setup, inputs, warmup, runs):
@@ -136,7 +141,7 @@ def main():
             torch.manual_seed(0)
             inputs = [torch.randn(1, HEADS, seq, DIM, device="cuda") for _ in range(3)]
             dense = None   # output of dense attention
-            masked = {}    # output of PyTorch with the same HADS mask, per level
+            masked = {}    # output of PyTorch in fp32 with the same HADS mask, per level
             for name, level, mask, setup in methods_for(seq):
                 record = {
                     "kind": "measurement", "method": name, "level": level, "seq": seq,
@@ -157,15 +162,16 @@ def main():
                         masked[level] = out
                     if dense is not None:
                         record["difference_from_dense"] = relative_difference(out, dense)
-                    if name == "ours, HADS mask" and level in masked:
-                        # the same mask on both sides, so this is the kernel's own error
+                    if "HADS mask" in name and level in masked:
+                        # the same mask on both sides, so this is the kernel's own error,
+                        # and for fp16 also the rounding of the inputs
                         record["difference_from_torch_same_mask"] = relative_difference(
                             out, masked[level]
                         )
                     del out
                 write(record)
                 shown = f"{np.median(record['ms']):9.2f} ms" if "ms" in record else record["error"]
-                print(f"{seq:6d}  {name:22s} {level or '-':7s} {shown}", flush=True)
+                print(f"{seq:6d}  {name:26s} {level or '-':7s} {shown}", flush=True)
 
 
 if __name__ == "__main__":
