@@ -38,10 +38,12 @@ jobs:
                     tests/test_cuda_versions.py tests/test_kaggle_run.py
 
       # nvcc also comes as pip packages. All of them must have the same version.
+      # cccl has a header that NVIDIA's float16 type needs.
       - name: Compile the kernel for the T4
         run: |
           pip install nvidia-cuda-nvcc==13.0.88 nvidia-cuda-crt==13.0.88 \
-                      nvidia-nvvm==13.0.88 nvidia-cuda-runtime==13.0.96
+                      nvidia-nvvm==13.0.88 nvidia-cuda-runtime==13.0.96 \
+                      nvidia-cuda-cccl==13.0.85
           CUDA="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')/nvidia/cu13"
           chmod +x "$CUDA"/bin/* "$CUDA"/nvvm/bin/*
           "$CUDA/bin/nvcc" -arch=sm_75 -std=c++17 -O3 -Werror all-warnings -Xptxas -v \
