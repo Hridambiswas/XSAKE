@@ -23,14 +23,12 @@ namespace xsake {
 // Every thread turns the scores of 1 query with kSize / 8 keys into weights.
 XSAKE_HD constexpr int threads_per_half_tile(int size) { return size * 8; }
 
-// For kSize = 64 and dim = 64 it is 37 KB of the 64 KB that one T4 processor has.
+// For kSize = 64 and dim = 64 it is 45 KB of the 64 KB that one T4 processor has.
 template <int kDim, int kSize>
 struct alignas(32) HalfMemory {   // the tensor cores need 32 byte alignment
   half query[kSize][kDim];
-  union {  // the keys are used up before the values are loaded
-    half key[kSize][kDim];
-    half value[kSize][kDim];
-  };
+  half key[kSize][kDim];
+  half value[kSize][kDim];
   union {
     float score[kSize][kSize];
     half weight[kSize][kSize];  // written when every score is in a register
@@ -74,18 +72,31 @@ struct Part {
         exists(thread / 32 < kParts) {}
 };
 
-// Copy a tile of kSize x kDim numbers, 8 at a time. Every thread loads one group of
-// 8, or none. The source must be 16 byte aligned.
+// Loading copies kSize x kDim numbers, 8 at a time. Every thread loads one group of 8,
+// or none. The source must be 16 byte aligned.
 template <int kDim, int kSize>
-XSAKE_DEVICE void load_half(int thread, const half* source, half (&target)[kSize][kDim]) {
+XSAKE_DEVICE void load_queries(int thread, const half* query, HalfMemory<kDim, kSize>& m) {
   for (int e = thread; e < kSize * kDim / 8; e += threads_per_half_tile(kSize))
-    copy_8(&target[0][0] + e * 8, source + e * 8);
+    write_8(&m.query[0][0] + e * 8, read_8(query + e * 8));
+}
+
+// Step 1: load the keys and the values together. The main memory of the GPU takes long
+// to answer, but it can work on many requests at once. So a thread asks for both, and
+// the group waits once per round instead of twice.
+template <int kDim, int kSize>
+XSAKE_DEVICE void load_half(int thread, const half* key, const half* value,
+                            HalfMemory<kDim, kSize>& m) {
+  for (int e = thread; e < kSize * kDim / 8; e += threads_per_half_tile(kSize)) {
+    const Eight k = read_8(key + e * 8), v = read_8(value + e * 8);
+    write_8(&m.key[0][0] + e * 8, k);
+    write_8(&m.value[0][0] + e * 8, v);
+  }
 }
 
 // Step 0, first half: load the queries, and write the table with the query numbers.
 template <int kDim, int kSize>
 XSAKE_DEVICE void start_half(int thread, const half* query, HalfMemory<kDim, kSize>& m) {
-  load_half(thread, query, m.query);
+  load_queries(thread, query, m);
   for (int e = thread; e < kSize * kDim; e += threads_per_half_tile(kSize))
     m.table[e / kDim][e % kDim] = float(e / kDim);
   if (thread < kSize) {

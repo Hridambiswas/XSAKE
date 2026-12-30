@@ -113,11 +113,10 @@ __global__ void half_attention_kernel(
       if (causal && first_key >= first_query + kSize) break;
       const size_t key_start = head_start + size_t(first_key) * kDim;
 
-      load_half(t, k + key_start, m.key);
+      load_half(t, k + key_start, v + key_start, m);
       __syncthreads();
       if (scores) score_half(t, m);
       __syncthreads();
-      load_half(t, v + key_start, m.value);
       if (weighs) find_largest_half(t, scale, causal, first_query, first_key, m, score_share);
       __syncthreads();
       if (weighs) weigh_half(t, score_share, m);

@@ -100,10 +100,9 @@ static void run_half_tiles(const xsake::half* q, const xsake::half* k,
            first_key += kSize) {
         if (causal && first_key >= first_query + kSize) break;
         const size_t key_start = head_start + size_t(first_key) * kDim;
-        all_threads([&](int t) { load_half(t, k + key_start, m.key); });
+        all_threads([&](int t) { load_half(t, k + key_start, v + key_start, m); });
         all_threads([&](int t) { score_half(t, m); });
         all_threads([&](int t) {
-          load_half(t, v + key_start, m.value);
           find_largest_half(t, scale, causal, first_query, first_key, m, shares[t]);
         });
         all_threads([&](int t) { weigh_half(t, shares[t], m); });

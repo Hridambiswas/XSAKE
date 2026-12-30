@@ -20,9 +20,13 @@ using half = __half;
 XSAKE_DEVICE half to_half(float x) { return __float2half(x); }
 XSAKE_DEVICE float to_float(half x) { return __half2float(x); }
 
-// Copy 8 numbers with one 16 byte load and one 16 byte store.
-XSAKE_DEVICE void copy_8(half* target, const half* source) {
-  *reinterpret_cast<float4*>(target) = *reinterpret_cast<const float4*>(source);
+// 8 numbers, read or written in one go.
+using Eight = float4;
+XSAKE_DEVICE Eight read_8(const half* source) {
+  return *reinterpret_cast<const float4*>(source);
+}
+XSAKE_DEVICE void write_8(half* target, Eight x) {
+  *reinterpret_cast<float4*>(target) = x;
 }
 
 // One thread's 8 numbers of a 16 x 16 float32 matrix. NVIDIA doesn't say which 8
@@ -61,8 +65,16 @@ XSAKE_DEVICE void warp_multiply_add(int, const half* a, int a_stride, const half
 using half = _Float16;
 inline half to_half(float x) { return half(x); }
 inline float to_float(half x) { return float(x); }
-inline void copy_8(half* target, const half* source) {
-  for (int n = 0; n < 8; ++n) target[n] = source[n];
+struct Eight {
+  half x[8];
+};
+inline Eight read_8(const half* source) {
+  Eight result;
+  for (int n = 0; n < 8; ++n) result.x[n] = source[n];
+  return result;
+}
+inline void write_8(half* target, Eight x) {
+  for (int n = 0; n < 8; ++n) target[n] = x.x[n];
 }
 
 // Here lane t holds the numbers t, t + 32, t + 64, ... The kernel must work with any
