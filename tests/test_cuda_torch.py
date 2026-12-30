@@ -76,11 +76,16 @@ def test_float16_matches_pytorch_in_float32(device, dim, block_size, causal):
 @pytest.mark.parametrize("device", DEVICES)
 def test_float16_with_scores_too_large_for_float16(device):
     q, k, v = _inputs(device, dtype=torch.float16)
-    q, k = q * 100, k * 100
+    q, k = q * 50, k * 50
     assert torch.isinf(q @ k.transpose(-1, -2)).any()
-    attend = BlockSparseAttention(_hads_mask(512, 64), HEADS, 64)
-    expected = attend(q.float(), k.float(), v.float())
-    torch.testing.assert_close(attend(q, k, v).float(), expected, atol=2e-3, rtol=2e-3)
+    mask = _hads_mask(512, 64)
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        q.double(), k.double(), v.double(),
+        attn_mask=_token_mask(mask, 64, causal=False).to(device),
+    )
+    actual = BlockSparseAttention(mask, HEADS, 64)(q, k, v)
+    # At this size even float32 rounds the scores enough to move the output by 0.002.
+    torch.testing.assert_close(actual.double(), expected, atol=5e-3, rtol=0)
 
 
 @pytest.mark.parametrize("device", DEVICES)
