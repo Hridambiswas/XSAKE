@@ -105,4 +105,19 @@ inline void warp_multiply_add(int lane, const half* a, int a_stride, const half*
 }
 #endif
 
+// A table that is stored in parts of 16 x 16, one part after the other. A warp reads
+// or writes a whole part at once. In a normal table the 16 rows of a part can be 128
+// bytes apart, and then they all lie in the same few of the 32 memory banks and have
+// to be fetched one by one. Here they follow each other without a gap.
+template <typename T, int kRows, int kColumns>
+struct Tiled {
+  T part[kRows / 16][kColumns / 16][16][16];
+
+  XSAKE_DEVICE T& at(int i, int j) { return part[i / 16][j / 16][i % 16][j % 16]; }
+  XSAKE_DEVICE const T& at(int i, int j) const {
+    return part[i / 16][j / 16][i % 16][j % 16];
+  }
+};
+constexpr int kStride = 16;  // the distance between two rows of a part
+
 }  // namespace xsake
