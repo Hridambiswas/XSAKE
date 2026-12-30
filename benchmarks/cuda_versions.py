@@ -37,9 +37,11 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seq", type=int, nargs="+", default=[1024, 4096, 8192, 16384])
     parser.add_argument("--steps-seq", type=int, default=8192)
+    parser.add_argument("--dtype", choices=["float32", "float16"], default="float32")
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--runs", type=int, default=20)
     args = parser.parse_args()
+    dtype = getattr(torch, args.dtype)
 
     with open(args.out, "a") as log:
         def write(**record):
@@ -52,12 +54,12 @@ def main():
             torch.manual_seed(0)
             inputs = [torch.randn(1, HEADS, seq, DIM, device="cuda") for _ in range(3)]
             everything = np.ones((HEADS, seq // BLOCK_SIZE, seq // BLOCK_SIZE), dtype=bool)
-            dense, ms, _ = measure(torch_attention, inputs, args.warmup, args.runs)
+            dense, ms, _ = measure(lambda: torch_attention(dtype), inputs, args.warmup, args.runs)
             write(seq=seq, mask="none", last_step="torch", ms=ms)
 
             for name, mask in [("none", everything), ("heavy", hads_mask(seq, "heavy"))]:
                 out, ms, _ = measure(
-                    lambda: our_attention(mask), inputs, args.warmup, args.runs
+                    lambda: our_attention(mask, dtype), inputs, args.warmup, args.runs
                 )
                 # only the kernel that skips nothing must agree with dense attention
                 extra = {} if name == "heavy" else {
@@ -68,7 +70,7 @@ def main():
             if seq == args.steps_seq:
                 for step, name in enumerate(STEPS[:-1]):
                     def setup():
-                        attention, dtype = our_attention(everything)
+                        attention, _ = our_attention(everything, dtype)
                         return stop_after(attention, step), dtype
                     _, ms, _ = measure(setup, inputs, args.warmup, args.runs)
                     write(seq=seq, mask="none", last_step=name, ms=ms)

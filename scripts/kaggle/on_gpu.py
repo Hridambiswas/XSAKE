@@ -20,7 +20,7 @@ from pathlib import Path
 
 ARCHIVE = ""
 COMMIT = ""
-VERSIONS = []   # (commit, label, archive of kernels/) for each version to compare
+VERSIONS = []   # (commit, label, dtype, archive of kernels/) for each version to compare
 
 LOGS = Path("/kaggle/working/logs")
 CODE = Path("/kaggle/tmp/xsake")
@@ -50,16 +50,17 @@ def unpack(archive, folder):
 def compare_versions():
     """Every version has its own kernels/, but all are timed by today's benchmark."""
     folders = []
-    for commit, label, archive in VERSIONS:
+    for commit, label, dtype, archive in VERSIONS:
         folder = CODE.parent / f"version_{commit}"
         unpack(archive, folder)
         shutil.copytree(CODE / "benchmarks", folder / "benchmarks")
         run("versions_build.txt", sys.executable, "kernels/cuda/build.py", folder=folder)
-        folders.append((label, folder))
+        folders.append((label, dtype, folder))
     for _ in range(ROUNDS):
-        for label, folder in folders:
+        for label, dtype, folder in folders:
             run("versions.txt", sys.executable, "-m", "benchmarks.cuda_versions",
-                "--label", label, "--out", str(LOGS / "versions.jsonl"), folder=folder)
+                "--label", label, "--dtype", dtype, "--out", str(LOGS / "versions.jsonl"),
+                folder=folder)
     run("versions_summary.md", sys.executable, "-m", "benchmarks.cuda_versions_summary",
         str(LOGS / "versions.jsonl"))
 
