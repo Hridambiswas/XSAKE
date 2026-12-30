@@ -134,11 +134,15 @@ XSAKE_DEVICE void find_largest_half(int thread, float scale, bool causal, int fi
   constexpr int kShare = kSize / 8;
   const int i = thread / 8, part = thread % 8;
   float largest = -INFINITY;
-  for (int n = 0; n < kShare; ++n) {
-    const int j = part * kShare + n;
-    const bool in_the_future = causal && first_key + j > first_query + i;
-    scores.x[n] = in_the_future ? -INFINITY : m.score.at(i, j) * scale;
-    largest = fmaxf(largest, scores.x[n]);
+  for (int group = 0; group < kShare; group += 4) {
+    float4 four = read_4(&m.score.at(i, part * kShare + group));
+    for (int n = 0; n < 4; ++n) {
+      const int j = part * kShare + group + n;
+      const bool in_the_future = causal && first_key + j > first_query + i;
+      const float score = in_the_future ? -INFINITY : (&four.x)[n] * scale;
+      scores.x[group + n] = score;
+      largest = fmaxf(largest, score);
+    }
   }
   m.part_largest[i][part] = largest;
 }
@@ -157,10 +161,14 @@ XSAKE_DEVICE void weigh_half(int thread, const HalfScores<kSize>& scores,
   const bool nothing_visible = largest == -INFINITY;
 
   float total = 0.f;
-  for (int n = 0; n < kShare; ++n) {
-    const half w = to_half(nothing_visible ? 0.f : expf(scores.x[n] - largest));
-    m.weight.at(i, part * kShare + n) = w;
-    total += to_float(w);
+  for (int group = 0; group < kShare; group += 4) {
+    alignas(8) half weights[4];
+    for (int n = 0; n < 4; ++n) {
+      const float score = scores.x[group + n];
+      weights[n] = to_half(nothing_visible ? 0.f : expf(score - largest));
+      total += to_float(weights[n]);
+    }
+    write_4(&m.weight.at(i, part * kShare + group), weights);
   }
   m.part_total[i][part] = total;
   if (part == 0) {

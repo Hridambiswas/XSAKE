@@ -5,6 +5,8 @@
 // for the CPU, where each call does the share of one thread.
 #pragma once
 
+#include "tile_steps.h"  // float4
+
 #ifdef __CUDACC__
 #include <cuda_fp16.h>
 #include <mma.h>
@@ -27,6 +29,14 @@ XSAKE_DEVICE Eight read_8(const half* source) {
 }
 XSAKE_DEVICE void write_8(half* target, Eight x) {
   *reinterpret_cast<float4*>(target) = x;
+}
+
+// 4 neighbours. The first must lie at a multiple of 4.
+XSAKE_DEVICE float4 read_4(const float* source) {
+  return *reinterpret_cast<const float4*>(source);
+}
+XSAKE_DEVICE void write_4(half* target, const half (&x)[4]) {
+  *reinterpret_cast<uint2*>(target) = *reinterpret_cast<const uint2*>(x);
 }
 
 // One thread's 8 numbers of a 16 x 16 float32 matrix. NVIDIA doesn't say which 8
@@ -65,6 +75,12 @@ XSAKE_DEVICE void warp_multiply_add(int, const half* a, int a_stride, const half
 using half = _Float16;
 inline half to_half(float x) { return half(x); }
 inline float to_float(half x) { return float(x); }
+inline float4 read_4(const float* source) {
+  return {source[0], source[1], source[2], source[3]};
+}
+inline void write_4(half* target, const half (&x)[4]) {
+  for (int n = 0; n < 4; ++n) target[n] = x[n];
+}
 struct Eight {
   half x[8];
 };
