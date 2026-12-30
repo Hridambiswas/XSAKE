@@ -23,7 +23,7 @@ namespace xsake {
 // Every thread turns the scores of 1 query with kSize / 8 keys into weights.
 XSAKE_HD constexpr int threads_per_half_tile(int size) { return size * 8; }
 
-// For kSize = 64 and dim = 64 it is 45 KB of the 64 KB that one T4 processor has.
+// For kSize = 64 and dim = 64 it is 37 KB of the 64 KB that one T4 processor has.
 template <int kDim, int kSize>
 struct alignas(32) HalfMemory {   // the tensor cores need 32 byte alignment
   half query[kSize][kDim];
@@ -33,9 +33,9 @@ struct alignas(32) HalfMemory {   // the tensor cores need 32 byte alignment
   };
   union {
     float score[kSize][kSize];
-    float table[kSize][kDim];  // only used before the first round and after the last
+    half weight[kSize][kSize];  // written when every score is in a register
+    float table[kSize][kDim];   // only used before the first round and after the last
   };
-  half weight[kSize][kSize];
   float part_largest[kSize][8];  // largest score of each thread
   float part_total[kSize][8];    // sum of the weights of each thread
   float largest[kSize];          // largest score so far, per query
@@ -52,6 +52,13 @@ struct alignas(32) HalfMemory {   // the tensor cores need 32 byte alignment
 struct HalfSums {
   WarpPart sum;
   WarpPart query;
+};
+
+// The scores that one thread turns into weights. They stay in its registers between
+// step 3 and step 4, so the weights can take the memory of the scores.
+template <int kSize>
+struct HalfScores {
+  float x[kSize / 8];
 };
 
 // The place of a warp's 16 x 16 part in a table of kSize rows and
@@ -113,15 +120,16 @@ XSAKE_DEVICE void score_half(int thread, HalfMemory<kDim, kSize>& m) {
 // Step 3: scale the scores, hide the future and find the largest score.
 template <int kDim, int kSize>
 XSAKE_DEVICE void find_largest_half(int thread, float scale, bool causal, int first_query,
-                                int first_key, HalfMemory<kDim, kSize>& m) {
+                                int first_key, HalfMemory<kDim, kSize>& m,
+                                HalfScores<kSize>& scores) {
   constexpr int kShare = kSize / 8;
   const int i = thread / 8, part = thread % 8;
   float largest = -INFINITY;
-  for (int j = part * kShare; j < (part + 1) * kShare; ++j) {
+  for (int n = 0; n < kShare; ++n) {
+    const int j = part * kShare + n;
     const bool in_the_future = causal && first_key + j > first_query + i;
-    const float score = in_the_future ? -INFINITY : m.score[i][j] * scale;
-    m.score[i][j] = score;
-    largest = fmaxf(largest, score);
+    scores.x[n] = in_the_future ? -INFINITY : m.score[i][j] * scale;
+    largest = fmaxf(largest, scores.x[n]);
   }
   m.part_largest[i][part] = largest;
 }
@@ -131,7 +139,8 @@ XSAKE_DEVICE void find_largest_half(int thread, float scale, bool causal, int fi
 // The total adds up the weights after rounding to float16, because those are the
 // weights that get multiplied with the values.
 template <int kDim, int kSize>
-XSAKE_DEVICE void weigh_half(int thread, HalfMemory<kDim, kSize>& m) {
+XSAKE_DEVICE void weigh_half(int thread, const HalfScores<kSize>& scores,
+                             HalfMemory<kDim, kSize>& m) {
   constexpr int kShare = kSize / 8;
   const int i = thread / 8, part = thread % 8;
   float largest = m.largest[i];
@@ -139,9 +148,9 @@ XSAKE_DEVICE void weigh_half(int thread, HalfMemory<kDim, kSize>& m) {
   const bool nothing_visible = largest == -INFINITY;
 
   float total = 0.f;
-  for (int j = part * kShare; j < (part + 1) * kShare; ++j) {
-    const half w = to_half(nothing_visible ? 0.f : expf(m.score[i][j] - largest));
-    m.weight[i][j] = w;
+  for (int n = 0; n < kShare; ++n) {
+    const half w = to_half(nothing_visible ? 0.f : expf(scores.x[n] - largest));
+    m.weight[i][part * kShare + n] = w;
     total += to_float(w);
   }
   m.part_total[i][part] = total;

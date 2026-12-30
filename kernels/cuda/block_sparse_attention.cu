@@ -85,6 +85,7 @@ __global__ void half_attention_kernel(
     int block_size, float scale, bool causal, int last_step, half* __restrict__ out) {
   __shared__ HalfMemory<kDim, kSize> m;
   HalfSums sums;
+  HalfScores<kSize> score_share;
   const int t = threadIdx.x;
 
   const int tiles = seq / kSize;
@@ -117,9 +118,9 @@ __global__ void half_attention_kernel(
       if (scores) score_half(t, m);
       __syncthreads();
       load_half(t, v + key_start, m.value);
-      if (weighs) find_largest_half(t, scale, causal, first_query, first_key, m);
+      if (weighs) find_largest_half(t, scale, causal, first_query, first_key, m, score_share);
       __syncthreads();
-      if (weighs) weigh_half(t, m);
+      if (weighs) weigh_half(t, score_share, m);
       __syncthreads();
       if (weighs) update_half_totals(t, m);
       if (adds) add_half(t, m, sums);

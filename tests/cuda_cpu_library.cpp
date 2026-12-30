@@ -90,6 +90,7 @@ static void run_half_tiles(const xsake::half* q, const xsake::half* k,
 
     HalfMemory<kDim, kSize> m;
     HalfSums sums[kThreads];
+    HalfScores<kSize> shares[kThreads];
     const size_t query_start = head_start + size_t(first_query) * kDim;
     all_threads([&](int t) { start_half(t, q + query_start, m); });
     all_threads([&](int t) { start_half_sums(t, m, sums[t]); });
@@ -103,9 +104,9 @@ static void run_half_tiles(const xsake::half* q, const xsake::half* k,
         all_threads([&](int t) { score_half(t, m); });
         all_threads([&](int t) {
           load_half(t, v + key_start, m.value);
-          find_largest_half(t, scale, causal, first_query, first_key, m);
+          find_largest_half(t, scale, causal, first_query, first_key, m, shares[t]);
         });
-        all_threads([&](int t) { weigh_half(t, m); });
+        all_threads([&](int t) { weigh_half(t, shares[t], m); });
         all_threads([&](int t) {
           update_half_totals(t, m);
           add_half(t, m, sums[t]);
