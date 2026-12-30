@@ -21,7 +21,9 @@ Sizes check_inputs(const torch::Tensor& q, const torch::Tensor& k,
   TORCH_CHECK(q.sizes() == k.sizes() && q.sizes() == v.sizes(),
               "q, k and v must have the same shape");
   for (const auto& x : {q, k, v}) {
-    TORCH_CHECK(x.scalar_type() == torch::kFloat32, "q, k and v must be float32");
+    TORCH_CHECK(x.scalar_type() == torch::kFloat32 || x.scalar_type() == torch::kFloat16,
+                "q, k and v must be float32 or float16");
+    TORCH_CHECK(x.scalar_type() == q.scalar_type(), "q, k and v must have the same dtype");
     TORCH_CHECK(x.device() == q.device(), "q, k and v must be on the same device");
     TORCH_CHECK(x.is_contiguous(), "q, k and v must be contiguous");
   }
@@ -36,6 +38,7 @@ torch::Tensor forward_cpu(torch::Tensor q, torch::Tensor k, torch::Tensor v,
   const Sizes s = check_inputs(q, k, v, block_size);
   const int64_t blocks = s.seq / block_size;
   TORCH_CHECK(q.is_cpu() && mask.is_cpu(), "forward_cpu needs CPU tensors");
+  TORCH_CHECK(q.scalar_type() == torch::kFloat32, "the CPU reference only takes float32");
   TORCH_CHECK(mask.scalar_type() == torch::kUInt8 && mask.is_contiguous() &&
                   mask.numel() == s.heads * blocks * blocks,
               "mask must be uint8 [heads, blocks, blocks]");
@@ -48,6 +51,12 @@ torch::Tensor forward_cpu(torch::Tensor q, torch::Tensor k, torch::Tensor v,
 }
 
 #ifdef XSAKE_WITH_CUDA
+// The float16 kernel loads 16 bytes at once, and the GPU can only do that from an
+// address that is a multiple of 16. A slice of a larger tensor can start anywhere.
+torch::Tensor aligned(const torch::Tensor& x) {
+  return reinterpret_cast<uintptr_t>(x.data_ptr()) % 16 == 0 ? x : x.clone();
+}
+
 torch::Tensor forward_cuda(torch::Tensor q, torch::Tensor k, torch::Tensor v,
                            torch::Tensor row_start, torch::Tensor kv_index,
                            int64_t block_size, double scale, bool causal,
@@ -70,11 +79,13 @@ torch::Tensor forward_cuda(torch::Tensor q, torch::Tensor k, torch::Tensor v,
   const c10::cuda::CUDAGuard guard(q.device());
   const auto stream = c10::cuda::getCurrentCUDAStream(q.device().index());
   torch::Tensor out = torch::empty_like(q);
+  const bool is_half = q.scalar_type() == torch::kFloat16;
+  if (is_half) q = aligned(q), k = aligned(k), v = aligned(v);
   xsake::block_sparse_attention(
-      q.data_ptr<float>(), k.data_ptr<float>(), v.data_ptr<float>(),
-      row_start.data_ptr<int>(), kv_index.data_ptr<int>(), s.batch, s.heads, s.seq, s.dim,
-      int(block_size), float(scale), causal, out.data_ptr<float>(), stream.stream(),
-      int(last_step));
+      is_half ? xsake::Number::kFloat16 : xsake::Number::kFloat32, q.data_ptr(),
+      k.data_ptr(), v.data_ptr(), row_start.data_ptr<int>(), kv_index.data_ptr<int>(),
+      s.batch, s.heads, s.seq, s.dim, int(block_size), float(scale), causal,
+      out.data_ptr(), stream.stream(), int(last_step));
   return out;
 }
 #endif

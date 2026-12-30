@@ -4,7 +4,10 @@ Block-sparse attention for PyTorch.
     from kernels.cuda.attention import BlockSparseAttention
 
     attend = BlockSparseAttention(block_mask, heads=12, block_size=64)
-    out = attend(q, k, v)        # q, k, v: float32 [batch, heads, seq, dim]
+    out = attend(q, k, v)        # q, k, v: [batch, heads, seq, dim]
+
+The inputs are float32 or float16, and the output has the same type. float16 is faster
+on the GPU, as it runs on the tensor cores.
 
 GPU tensors go to the CUDA kernel, CPU tensors to the slow C++ reference.
 Build the extension first with `python kernels/cuda/build.py`.
@@ -75,6 +78,10 @@ class BlockSparseAttention:
                 q, k, v, row_start, kv_index, self.block_size, scale, self.causal,
                 self.last_step,
             )
+        if q.dtype == k.dtype == v.dtype == torch.float16:
+            # the reference only knows float32
+            q, k, v = q.float(), k.float(), v.float()
+            return self(q, k, v, scale).half()
         return _C.forward_cpu(q, k, v, self._mask, self.block_size, scale, self.causal)
 
     def _lists_on(self, device):
