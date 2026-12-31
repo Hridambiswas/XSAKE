@@ -82,10 +82,13 @@ def _build_head_mask(
     window_size: int,
     seed: int,
     causal: bool = False,
+    keep_first: bool = False,
 ) -> np.ndarray:
     """
     Build one head's block mask:
       - Always-on local window (window_size blocks either side)
+      - The first block too, with keep_first. Many heads of language models look at the
+        first token when they have nothing to do, and so they have a low entropy.
       - Random long-range blocks to fill (1 - sparsity_ratio) budget
     """
     mask = np.zeros((num_blocks, num_blocks), dtype=bool)
@@ -98,6 +101,8 @@ def _build_head_mask(
         lo = max(0, i - window_size)
         hi = min(num_blocks, i + window_size + 1)
         mask[i, lo:hi] = True
+        if keep_first:
+            mask[i, 0] = True
 
         # Random long-range
         candidates = [j for j in range(num_blocks) if not mask[i, j]]
@@ -123,6 +128,7 @@ def profile_from_entropies(
     max_sparsity: float = 0.90,
     window_size: int = 2,
     causal: bool = False,
+    keep_first: bool = False,
 ) -> HADSProfile:
     """
     Build the masks from entropies that are already known, one per head.
@@ -139,6 +145,7 @@ def profile_from_entropies(
             window_size=window_size,
             seed=h,
             causal=causal,
+            keep_first=keep_first,
         )
         for h, sparsity in enumerate(head_sparsity)
     ])   # [n_heads, num_blocks, num_blocks]
@@ -158,6 +165,7 @@ def build_hads_profile(
     max_sparsity: float = 0.90,
     window_size: int = 2,
     causal: bool = False,
+    keep_first: bool = False,
 ) -> HADSProfile:
     """
     Build a HADS sparsity profile from calibration attention weights.
@@ -171,6 +179,7 @@ def build_hads_profile(
         max_sparsity: sparsest any head will be (low-entropy heads)
         window_size:  local context window (in blocks) always kept
         causal:       apply causal masking
+        keep_first:   every head keeps the first block
 
     Returns:
         HADSProfile with per-head entropies, sparsity ratios, and block masks
@@ -179,7 +188,7 @@ def build_hads_profile(
     per_step = jnp.stack([compute_attention_entropy(a) for a in calibration_attentions])
     return profile_from_entropies(
         jnp.mean(per_step, axis=0), seq_len, block_size,
-        min_sparsity, max_sparsity, window_size, causal,
+        min_sparsity, max_sparsity, window_size, causal, keep_first,
     )
 
 
@@ -191,6 +200,7 @@ def dummy_hads_profile(
     max_sparsity: float = 0.90,
     window_size: int = 2,
     causal: bool = False,
+    keep_first: bool = False,
 ) -> HADSProfile:
     """
     Generate a HADS profile without calibration data.
@@ -204,7 +214,7 @@ def dummy_hads_profile(
     head_entropies = jnp.linspace(0.3, 2.5, n_heads)
     return profile_from_entropies(
         head_entropies, seq_len, block_size,
-        min_sparsity, max_sparsity, window_size, causal,
+        min_sparsity, max_sparsity, window_size, causal, keep_first,
     )
 
 

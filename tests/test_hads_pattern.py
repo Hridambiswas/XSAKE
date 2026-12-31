@@ -117,3 +117,14 @@ def test_known_entropies_give_the_masks_of_a_calibration():
     calibrated = build_hads_profile([weights], 512, 64, causal=True)
     known = profile_from_entropies(calibrated.head_entropies, 512, 64, causal=True)
     assert np.array_equal(known.block_masks, calibrated.block_masks)
+
+
+@pytest.mark.parametrize("causal", [False, True])
+def test_every_head_can_keep_the_first_block(causal):
+    masks = np.array(dummy_hads_profile(4, 4096, 64, 0.8, 0.98, causal=causal,
+                                        keep_first=True).block_masks)
+    without = np.array(dummy_hads_profile(4, 4096, 64, 0.8, 0.98, causal=causal).block_masks)
+    assert masks[:, :, 0].all()
+    assert not without[:, :, 0].all()
+    if causal:
+        assert not np.triu(masks, k=1).any()
