@@ -1,7 +1,10 @@
 """Tests for the part of the Kaggle run that needs no Kaggle account."""
 
 import importlib.util
+import json
 from pathlib import Path
+
+import numpy as np
 
 SCRIPT = Path(__file__).parents[1] / "scripts/kaggle/run.py"
 spec = importlib.util.spec_from_file_location("kaggle_run", SCRIPT)
@@ -39,3 +42,12 @@ def test_the_script_gets_the_code_and_the_versions(tmp_path, monkeypatch):
     assert values["ARCHIVE"]
     [(commit, label, dtype, archive)] = values["VERSIONS"]
     assert (commit, label, dtype) == ("HEAD", "it's new", "float16") and archive
+
+
+def test_the_measured_entropies_are_in_the_repository():
+    [line] = [line for line in (SCRIPT.parent / "on_gpu.py").read_text().splitlines()
+              if line.startswith("ENTROPIES = ")]
+    values = {}
+    exec(line, values)
+    measured = json.loads((SCRIPT.parents[2] / values["ENTROPIES"]).read_text())
+    assert all(np.shape(layers) == (30, 9) for layers in measured["entropies"].values())
