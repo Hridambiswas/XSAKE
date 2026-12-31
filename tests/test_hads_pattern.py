@@ -10,6 +10,7 @@ Verifies:
 """
 
 import pytest
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -18,6 +19,7 @@ from kernels.hads.hads_pattern import (
     build_hads_profile,
     compute_attention_entropy,
     entropy_to_sparsity,
+    profile_from_entropies,
     profile_summary,
 )
 from kernels.pallas.sparsity_mask import sparsity_ratio
@@ -105,3 +107,24 @@ def test_profile_summary_keys(dummy_profile):
     summary = profile_summary(dummy_profile)
     for key in ["n_heads", "mean_entropy", "mean_sparsity", "mean_active_frac"]:
         assert key in summary, f"Missing key: {key}"
+
+
+def test_known_entropies_give_the_masks_of_a_calibration():
+    weights = jax.nn.softmax(
+        jax.random.normal(jax.random.PRNGKey(0), (2, 4, 512, 512))
+        * jnp.arange(1, 5)[:, None, None], axis=-1,
+    )
+    calibrated = build_hads_profile([weights], 512, 64, causal=True)
+    known = profile_from_entropies(calibrated.head_entropies, 512, 64, causal=True)
+    assert np.array_equal(known.block_masks, calibrated.block_masks)
+
+
+@pytest.mark.parametrize("causal", [False, True])
+def test_every_head_can_keep_the_first_block(causal):
+    masks = np.array(dummy_hads_profile(4, 4096, 64, 0.8, 0.98, causal=causal,
+                                        keep_first=True).block_masks)
+    without = np.array(dummy_hads_profile(4, 4096, 64, 0.8, 0.98, causal=causal).block_masks)
+    assert masks[:, :, 0].all()
+    assert not without[:, :, 0].all()
+    if causal:
+        assert not np.triu(masks, k=1).any()

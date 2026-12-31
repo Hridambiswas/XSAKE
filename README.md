@@ -11,6 +11,7 @@ Most sparse attention patterns give every head the same mask. But heads behave d
 | Working | HADS mask construction, reference attention, GPT-style model, short CPU training test, CUDA kernel that skips the dropped blocks |
 | Tested | 123 tests pass on a CPU. The 109 tests of the CUDA kernel also pass on a Tesla T4 |
 | Speed | Measured for the CUDA kernel on a T4. For the same work it is slower than PyTorch, 1.3 to 1.6 times in float32 and about 2 times in float16. When it skips most blocks, it is up to 4 times faster than dense attention in float16. [Numbers below](#gpu-numbers) |
+| Quality | Tested on one small language model. HADS breaks it, unless every head also keeps the first block. Even then one fixed mask is as good. [Losses below](#does-a-real-model-survive-the-masks) |
 | Not verified | Speed and memory of the JAX code |
 | Known gap | The Pallas kernel still computes every block and then masks it, so it saves no compute yet |
 
@@ -28,6 +29,38 @@ sparsity(h) = max − (H(h) − H_min) / (H_max − H_min) × (max − min)     
 ```
 
 The full derivation is in [`kernels/hads/hads_theory.md`](kernels/hads/hads_theory.md).
+
+## Does a real model survive the masks?
+
+HADS as described above does not work on the one model tested. It works once every head also keeps the first block, but then a simpler mask works just as well.
+
+Tested on [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M), a small language model with 30 layers of 9 heads. Four books set the sparsity of each head. Other books then measure how much the loss of the model grows compared with dense attention. The loss says how badly it predicts the next token. Dense attention has a loss of about 2.9. Lower is better, with 95% intervals over the books:
+
+| Mask | Blocks kept, 4096 tokens | 1024 tokens | 2048 tokens | 4096 tokens |
+| --- | --- | --- | --- | --- |
+| HADS, medium | 55% | 2.095 (1.995 to 2.188) | 2.116 (2.038 to 2.188) | 2.053 (1.919 to 2.178) |
+| One fixed mask, same share | 55% | 0.840 (0.792 to 0.890) | 1.461 (1.387 to 1.534) | 0.850 (0.781 to 0.914) |
+| Only the nearby blocks | 9% | 1.628 (1.563 to 1.688) | 1.619 (1.566 to 1.671) | 1.656 (1.574 to 1.727) |
+| HADS, medium, and the first block | 57% | 0.019 (0.014 to 0.023) | 0.035 (0.029 to 0.041) | 0.052 (0.044 to 0.060) |
+| One fixed mask, same share, and the first block | 58% | 0.013 (0.009 to 0.018) | 0.025 (0.019 to 0.032) | 0.031 (0.025 to 0.037) |
+| HADS, heavy, and the first block | 21% | 0.047 (0.036 to 0.059) | 0.076 (0.066 to 0.087) | 0.115 (0.092 to 0.136) |
+| One fixed mask, same share, and the first block | 21% | 0.046 (0.035 to 0.057) | 0.073 (0.061 to 0.084) | 0.108 (0.087 to 0.129) |
+| Only the nearby blocks and the first one | 12% | 0.063 (0.048 to 0.078) | 0.098 (0.086 to 0.112) | 0.149 (0.122 to 0.175) |
+
+- **Without the first block the model breaks.** Many heads look at the first tokens when they have nothing else to do. The first block gets 38% of the attention of an average head at 2048 tokens, from the queries that have it outside of their window.
+- **HADS makes this worse than a fixed mask does.** It cuts the most from heads with low entropy, and those are the ones that look at the first block the most: 48% for the head with the lowest entropy of a layer, 27% for the one with the highest.
+- **With the first block it works.** The loss grows by 0.02 to 0.05 with the medium HADS mask and by 0.05 to 0.12 with the heavy one. `keep_first=True` turns it on. It is off by default for now.
+- **But the entropy doesn't help here.** With the same share of blocks, one fixed mask for all heads is as good as HADS. It is even a little better than the medium HADS mask. Keeping only the nearby blocks and the first one loses a little more, but it needs about half the blocks of the heavy masks.
+
+This is one small model, one kind of text and one random draw of each mask. The model was not trained with the masks. There were 16 books for 1024 and 2048 tokens, and 8 of them for 4096. The masked model ran with PyTorch's attention on a CPU, which gives the same output as the kernel below up to rounding.
+
+```bash
+pip install torch huggingface_hub tokenizers safetensors pyarrow
+python -m benchmarks.real_model --out logs
+python -m benchmarks.real_model_summary logs/quality.jsonl
+```
+
+The [losses of every book](benchmarks/results/real_model_2026-12-31) are in the repository.
 
 ## The CUDA kernel, step by step
 
@@ -88,7 +121,7 @@ One Tesla T4, 12 heads of width 64, median of 30 runs in milliseconds. "Medium" 
 - **PyTorch with the same mask:** in float16 this kernel is faster in every setting, from 1.05 times (light, 1024 tokens) to 10 times (heavy, 16384 tokens). It needs 36 MB instead of 2316 MB at 8192 tokens.
 - **HADS or one fixed mask for all heads:** no real difference in speed from 2048 tokens on, when both keep the same share.
 
-The inputs are random and the masks come from a synthetic profile, so this says nothing about the quality of a real model. The [full table and the raw logs](benchmarks/results/cuda_t4_2026-12-30_run6) also show how far each output is from dense attention.
+The inputs are random and the masks come from a synthetic profile. The [full table and the raw logs](benchmarks/results/cuda_t4_2026-12-30_run6) also show how far each output is from dense attention.
 
 ### What made it faster
 
@@ -162,7 +195,7 @@ There is an interactive [visual demo](https://xsake-hridam.vercel.app/hads) of t
 ## Next
 
 1. Close the rest of the gap in float16, about 2 times for the same work.
-2. Benchmark with masks measured on a real model instead of synthetic ones.
+2. Find out if any way to give each head its own mask beats one fixed mask of the same size.
 3. Make the Pallas kernel skip blocks too.
 
 ## License

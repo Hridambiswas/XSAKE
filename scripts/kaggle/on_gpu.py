@@ -24,6 +24,7 @@ VERSIONS = []   # (commit, label, dtype, archive of kernels/) for each version t
 
 LOGS = Path("/kaggle/working/logs")
 CODE = Path("/kaggle/tmp/xsake")
+ENTROPIES = "benchmarks/results/real_model_2026-12-31/entropies.json"   # of a real model
 ROUNDS = 2   # time all versions twice, so a GPU that slows down over time shows up
 
 
@@ -50,12 +51,13 @@ def unpack(archive, folder):
 
 
 def compare_versions():
-    """Every version has its own kernels/, but all are timed by today's benchmark."""
+    """Every version has its own CUDA kernel, but the benchmark and the masks are today's."""
     folders = []
     for commit, label, dtype, archive in VERSIONS:
         folder = CODE.parent / f"version_{commit}"
         unpack(archive, folder)
         shutil.copytree(CODE / "benchmarks", folder / "benchmarks")
+        shutil.copytree(CODE / "kernels/hads", folder / "kernels/hads", dirs_exist_ok=True)
         run("versions_build.txt", sys.executable, "kernels/cuda/build.py", folder=folder)
         folders.append((label, dtype, folder))
     for _ in range(ROUNDS):
@@ -88,6 +90,10 @@ tests_passed = run(
 )
 if VERSIONS:
     compare_versions()
+run("real_masks.txt", sys.executable, "-m", "benchmarks.cuda_real_masks",
+    "--entropies", ENTROPIES, "--out", str(LOGS))
+run("real_masks_summary.md", sys.executable, "-m", "benchmarks.cuda_real_masks_summary",
+    str(LOGS / "cuda_real_masks.jsonl"))
 run("benchmark.txt", sys.executable, "-m", "benchmarks.cuda_benchmark", "--out", str(LOGS))
 run("summary.md", sys.executable, "-m", "benchmarks.cuda_summary",
     str(LOGS / "cuda_benchmark.jsonl"))
