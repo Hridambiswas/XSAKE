@@ -10,6 +10,7 @@ Verifies:
 """
 
 import pytest
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -18,6 +19,7 @@ from kernels.hads.hads_pattern import (
     build_hads_profile,
     compute_attention_entropy,
     entropy_to_sparsity,
+    profile_from_entropies,
     profile_summary,
 )
 from kernels.pallas.sparsity_mask import sparsity_ratio
@@ -105,3 +107,13 @@ def test_profile_summary_keys(dummy_profile):
     summary = profile_summary(dummy_profile)
     for key in ["n_heads", "mean_entropy", "mean_sparsity", "mean_active_frac"]:
         assert key in summary, f"Missing key: {key}"
+
+
+def test_known_entropies_give_the_masks_of_a_calibration():
+    weights = jax.nn.softmax(
+        jax.random.normal(jax.random.PRNGKey(0), (2, 4, 512, 512))
+        * jnp.arange(1, 5)[:, None, None], axis=-1,
+    )
+    calibrated = build_hads_profile([weights], 512, 64, causal=True)
+    known = profile_from_entropies(calibrated.head_entropies, 512, 64, causal=True)
+    assert np.array_equal(known.block_masks, calibrated.block_masks)
