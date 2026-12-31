@@ -24,29 +24,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from benchmarks.masks import BLOCK_SIZE, SPARSITY_LEVELS, fixed_mask, hads_mask
 from kernels.cuda.attention import BlockSparseAttention
-from kernels.hads.hads_pattern import _build_head_mask, dummy_hads_profile
 
 HEADS = 12
 DIM = 64
-BLOCK_SIZE = 64
-
-# (lowest, highest) share of the long range blocks that a head skips. Nearby
-# blocks are always kept, so the real share is measured and logged.
-SPARSITY_LEVELS = {"light": (0.10, 0.50), "medium": (0.10, 0.90), "heavy": (0.80, 0.98)}
-
-
-def hads_mask(seq, level):
-    low, high = SPARSITY_LEVELS[level]
-    profile = dummy_hads_profile(HEADS, seq, BLOCK_SIZE, low, high)
-    return np.array(profile.block_masks)
-
-
-def fixed_mask(seq, level):
-    """The usual fixed pattern: one mask for all heads, with the mean sparsity."""
-    low, high = SPARSITY_LEVELS[level]
-    mask = _build_head_mask((low + high) / 2, seq // BLOCK_SIZE, window_size=2, seed=0)
-    return np.broadcast_to(mask, (HEADS, *mask.shape))
 
 
 def torch_attention(dtype=torch.float32, mask=None):
@@ -70,7 +52,7 @@ def methods_for(seq):
     yield "ours, nothing skipped", None, everything, lambda: our_attention(everything)
     yield "ours fp16, nothing skipped", None, everything, lambda: our_attention(everything, half)
     for level in SPARSITY_LEVELS:
-        hads, fixed = hads_mask(seq, level), fixed_mask(seq, level)
+        hads, fixed = hads_mask(HEADS, seq, level), fixed_mask(HEADS, seq, level)
         yield "torch with HADS mask", level, hads, lambda m=hads: torch_attention(mask=m)
         yield "torch fp16 with HADS mask", level, hads, lambda m=hads: torch_attention(half, m)
         yield "ours, HADS mask", level, hads, lambda m=hads: our_attention(m)

@@ -24,6 +24,7 @@ VERSIONS = []   # (commit, label, dtype, archive of kernels/) for each version t
 
 LOGS = Path("/kaggle/working/logs")
 CODE = Path("/kaggle/tmp/xsake")
+ENTROPIES = "benchmarks/results/real_model_2026-12-31/entropies.json"   # of a real model
 ROUNDS = 2   # time all versions twice, so a GPU that slows down over time shows up
 
 
@@ -88,6 +89,10 @@ tests_passed = run(
 )
 if VERSIONS:
     compare_versions()
+run("real_masks.txt", sys.executable, "-m", "benchmarks.cuda_real_masks",
+    "--entropies", ENTROPIES, "--out", str(LOGS))
+run("real_masks_summary.md", sys.executable, "-m", "benchmarks.cuda_real_masks_summary",
+    str(LOGS / "cuda_real_masks.jsonl"))
 run("benchmark.txt", sys.executable, "-m", "benchmarks.cuda_benchmark", "--out", str(LOGS))
 run("summary.md", sys.executable, "-m", "benchmarks.cuda_summary",
     str(LOGS / "cuda_benchmark.jsonl"))

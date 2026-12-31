@@ -18,9 +18,9 @@ import numpy as np
 import torch
 
 from benchmarks.cuda_benchmark import (
-    BLOCK_SIZE, DIM, HEADS, hads_mask, measure, our_attention, relative_difference,
-    torch_attention,
+    DIM, HEADS, measure, our_attention, relative_difference, torch_attention,
 )
+from benchmarks.masks import BLOCK_SIZE, hads_mask
 
 STEPS = ["load", "score", "weigh", "add"]
 
@@ -57,7 +57,7 @@ def main():
             dense, ms, _ = measure(lambda: torch_attention(dtype), inputs, args.warmup, args.runs)
             write(seq=seq, mask="none", last_step="torch", ms=ms)
 
-            for name, mask in [("none", everything), ("heavy", hads_mask(seq, "heavy"))]:
+            for name, mask in [("none", everything), ("heavy", hads_mask(HEADS, seq, "heavy"))]:
                 out, ms, _ = measure(
                     lambda: our_attention(mask, dtype), inputs, args.warmup, args.runs
                 )
