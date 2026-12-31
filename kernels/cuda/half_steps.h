@@ -127,19 +127,24 @@ XSAKE_DEVICE void score_half(int thread, HalfMemory<kDim, kSize>& m) {
 }
 
 // Step 3: scale the scores, hide the future and find the largest score.
+//
+// The GPU computes 2^x faster than e^x. As e^x = 2^(x log2(e)), the scale takes that
+// factor along, and from here on every weight is a power of 2.
 template <int kDim, int kSize>
 XSAKE_DEVICE void find_largest_half(int thread, float scale, bool causal, int first_query,
                                 int first_key, HalfMemory<kDim, kSize>& m,
                                 HalfScores<kSize>& scores) {
   constexpr int kShare = kSize / 8;
+  constexpr float kLog2OfE = 1.44269504f;
   const int i = thread / 8, part = thread % 8;
+  const float factor = scale * kLog2OfE;
   float largest = -INFINITY;
   for (int group = 0; group < kShare; group += 4) {
     float4 four = read_4(&m.score.at(i, part * kShare + group));
     for (int n = 0; n < 4; ++n) {
       const int j = part * kShare + group + n;
       const bool in_the_future = causal && first_key + j > first_query + i;
-      const float score = in_the_future ? -INFINITY : (&four.x)[n] * scale;
+      const float score = in_the_future ? -INFINITY : (&four.x)[n] * factor;
       scores.x[group + n] = score;
       largest = fmaxf(largest, score);
     }
@@ -165,14 +170,14 @@ XSAKE_DEVICE void weigh_half(int thread, const HalfScores<kSize>& scores,
     alignas(8) half weights[4];
     for (int n = 0; n < 4; ++n) {
       const float score = scores.x[group + n];
-      weights[n] = to_half(nothing_visible ? 0.f : expf(score - largest));
+      weights[n] = to_half(nothing_visible ? 0.f : exp2f(score - largest));
       total += to_float(weights[n]);
     }
     write_4(&m.weight.at(i, part * kShare + group), weights);
   }
   m.part_total[i][part] = total;
   if (part == 0) {
-    m.rescale[i] = nothing_visible ? 1.f : expf(m.largest[i] - largest);
+    m.rescale[i] = nothing_visible ? 1.f : exp2f(m.largest[i] - largest);
     m.new_largest[i] = largest;
   }
 }
