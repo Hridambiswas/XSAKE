@@ -12,6 +12,7 @@
 // float32, or long sequences would lose too much precision.
 #pragma once
 
+#include <climits>
 #include <cmath>
 
 #include "tile_steps.h"
@@ -73,23 +74,81 @@ struct Part {
 // Loading copies kSize x kDim numbers, 8 at a time. Every thread loads one group of 8,
 // or none. The source must be 16 byte aligned.
 template <int kDim, int kSize>
-XSAKE_DEVICE void load_queries(int thread, const half* query, HalfMemory<kDim, kSize>& m) {
-  for (int e = thread; e < kSize * kDim / 8; e += threads_per_half_tile(kSize))
-    write_8(&m.query.at(e * 8 / kDim, e * 8 % kDim), read_8(query + e * 8));
+XSAKE_DEVICE bool loads(int thread) {
+  static_assert(kSize * kDim / 8 <= threads_per_half_tile(kSize), "one group per thread");
+  return thread < kSize * kDim / 8;
 }
 
-// Step 1: load the keys and the values together. The main memory of the GPU takes long
-// to answer, but it can work on many requests at once. So a thread asks for both, and
-// the group waits once per round instead of twice.
 template <int kDim, int kSize>
-XSAKE_DEVICE void load_half(int thread, const half* key, const half* value,
-                            HalfMemory<kDim, kSize>& m) {
-  for (int e = thread; e < kSize * kDim / 8; e += threads_per_half_tile(kSize)) {
-    const Eight k = read_8(key + e * 8), v = read_8(value + e * 8);
-    write_8(&m.key.at(e * 8 / kDim, e * 8 % kDim), k);
-    write_8(&m.value.at(e * 8 / kDim, e * 8 % kDim), v);
-  }
+XSAKE_DEVICE void load_queries(int thread, const half* query, HalfMemory<kDim, kSize>& m) {
+  if (loads<kDim, kSize>(thread))
+    write_8(&m.query.at(thread * 8 / kDim, thread * 8 % kDim), read_8(query + thread * 8));
 }
+
+// Step 1: load the keys and the values of the next round.
+//
+// The main memory of the GPU takes long to answer, but a thread can go on until it uses
+// the answer. So each round first asks for the keys and values of the round after it,
+// and then does its own work. They wait in registers until their place is free: the keys
+// when this round has its sums, the values at the start of the next one.
+struct NextLoad {
+  Eight key, value;
+};
+
+template <int kDim, int kSize>
+XSAKE_DEVICE void ask_for_next(int thread, const half* key, const half* value,
+                               NextLoad& next) {
+  if (!loads<kDim, kSize>(thread)) return;
+  next.key = read_8(key + thread * 8);
+  next.value = read_8(value + thread * 8);
+}
+
+template <int kDim, int kSize>
+XSAKE_DEVICE void store_keys(int thread, const NextLoad& next, HalfMemory<kDim, kSize>& m) {
+  if (loads<kDim, kSize>(thread))
+    write_8(&m.key.at(thread * 8 / kDim, thread * 8 % kDim), next.key);
+}
+
+template <int kDim, int kSize>
+XSAKE_DEVICE void store_values(int thread, const NextLoad& next,
+                               HalfMemory<kDim, kSize>& m) {
+  if (loads<kDim, kSize>(thread))
+    write_8(&m.value.at(thread * 8 / kDim, thread * 8 % kDim), next.value);
+}
+
+// Walks through the kept key blocks of one row, kSize keys at a time. Tiles that only
+// hold later keys are left out if attention is causal.
+template <int kSize>
+struct KeyTiles {
+  const int* kv_index;
+  int block, end;      // position in the kept list, and its end
+  int block_size;
+  int first_hidden;    // keys from here on lie in the future of every query
+  int offset = 0;      // position in the block
+
+  XSAKE_DEVICE KeyTiles(const int* kv_index, int start, int end, int block_size,
+                        bool causal, int first_query)
+      : kv_index(kv_index), block(start), end(end), block_size(block_size),
+        first_hidden(causal ? first_query + kSize : INT_MAX) {
+    skip_hidden();
+  }
+  XSAKE_DEVICE bool any_left() const { return block < end; }
+  XSAKE_DEVICE int first_key() const { return kv_index[block] * block_size + offset; }
+  XSAKE_DEVICE void next() {
+    offset += kSize;
+    if (offset == block_size) next_block();
+    skip_hidden();
+  }
+
+ private:
+  XSAKE_DEVICE void next_block() {
+    ++block;
+    offset = 0;
+  }
+  XSAKE_DEVICE void skip_hidden() {
+    while (any_left() && first_key() >= first_hidden) next_block();
+  }
+};
 
 // Step 0, first half: load the queries, and write the table with the query numbers.
 template <int kDim, int kSize>
@@ -127,19 +186,24 @@ XSAKE_DEVICE void score_half(int thread, HalfMemory<kDim, kSize>& m) {
 }
 
 // Step 3: scale the scores, hide the future and find the largest score.
+//
+// The GPU computes 2^x faster than e^x. As e^x = 2^(x log2(e)), the scale takes that
+// factor along, and from here on every weight is a power of 2.
 template <int kDim, int kSize>
 XSAKE_DEVICE void find_largest_half(int thread, float scale, bool causal, int first_query,
                                 int first_key, HalfMemory<kDim, kSize>& m,
                                 HalfScores<kSize>& scores) {
   constexpr int kShare = kSize / 8;
+  constexpr float kLog2OfE = 1.44269504f;
   const int i = thread / 8, part = thread % 8;
+  const float factor = scale * kLog2OfE;
   float largest = -INFINITY;
   for (int group = 0; group < kShare; group += 4) {
     float4 four = read_4(&m.score.at(i, part * kShare + group));
     for (int n = 0; n < 4; ++n) {
       const int j = part * kShare + group + n;
       const bool in_the_future = causal && first_key + j > first_query + i;
-      const float score = in_the_future ? -INFINITY : (&four.x)[n] * scale;
+      const float score = in_the_future ? -INFINITY : (&four.x)[n] * factor;
       scores.x[group + n] = score;
       largest = fmaxf(largest, score);
     }
@@ -165,14 +229,14 @@ XSAKE_DEVICE void weigh_half(int thread, const HalfScores<kSize>& scores,
     alignas(8) half weights[4];
     for (int n = 0; n < 4; ++n) {
       const float score = scores.x[group + n];
-      weights[n] = to_half(nothing_visible ? 0.f : expf(score - largest));
+      weights[n] = to_half(nothing_visible ? 0.f : exp2f(score - largest));
       total += to_float(weights[n]);
     }
     write_4(&m.weight.at(i, part * kShare + group), weights);
   }
   m.part_total[i][part] = total;
   if (part == 0) {
-    m.rescale[i] = nothing_visible ? 1.f : expf(m.largest[i] - largest);
+    m.rescale[i] = nothing_visible ? 1.f : exp2f(m.largest[i] - largest);
     m.new_largest[i] = largest;
   }
 }

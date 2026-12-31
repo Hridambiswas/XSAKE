@@ -9,8 +9,8 @@ Most sparse attention patterns give every head the same mask. But heads behave d
 | | |
 |---|---|
 | Working | HADS mask construction, reference attention, GPT-style model, short CPU training test, CUDA kernel that skips the dropped blocks |
-| Tested | 123 tests pass on a CPU. The 109 tests of the CUDA kernel also pass on a Tesla T4 |
-| Speed | Measured for the CUDA kernel on a T4. For the same work it is slower than PyTorch, 1.3 to 1.6 times in float32 and about 2 times in float16. When it skips most blocks, it is up to 4 times faster than dense attention in float16. [Numbers below](#gpu-numbers) |
+| Tested | 142 tests pass on a CPU. The 109 tests of the CUDA kernel also pass on a Tesla T4 |
+| Speed | Measured for the CUDA kernel on a T4. For the same work it is slower than PyTorch, 1.4 to 1.6 times in float32 and 1.6 to 1.9 times in float16. When it skips most blocks, it is up to 4 times faster than dense attention in float16. [Numbers below](#gpu-numbers) |
 | Quality | Tested on one small language model. HADS breaks it, unless every head also keeps the first block. Even then one fixed mask is as good. [Losses below](#does-a-real-model-survive-the-masks) |
 | Not verified | Speed and memory of the JAX code |
 | Known gap | The Pallas kernel still computes every block and then masks it, so it saves no compute yet |
@@ -76,7 +76,7 @@ The [losses of every book](benchmarks/results/real_model_2026-12-31) are in the 
 
 The steps are in [`tile_steps.h`](kernels/cuda/tile_steps.h), which also compiles for the CPU. The tests run every thread in turn there and compare the result with a plain C++ version, which is checked against JAX.
 
-**float16** takes the same steps with two differences, in [`half_steps.h`](kernels/cuda/half_steps.h). The tensor cores do both matrix products. These are parts of the GPU that can only multiply small float16 matrices, 16 x 16 numbers at a time, and add up the result in float32. And a group loads 64 keys at a time, as float16 needs half the memory. Scores and running sums stay in float32: a float16 sum can't count further than 2048. The tables lie in memory in parts of 16 x 16, the size that a tensor core takes.
+**float16** takes the same steps with two differences, in [`half_steps.h`](kernels/cuda/half_steps.h). The tensor cores do both matrix products. These are parts of the GPU that can only multiply small float16 matrices, 16 x 16 numbers at a time, and add up the result in float32. And a group loads 64 keys at a time, as float16 needs half the memory. Scores and running sums stay in float32: a float16 sum can't count further than 2048. The tables lie in memory in parts of 16 x 16, the size that a tensor core takes. Each round also asks for the keys and values of the next one before it starts its own work.
 
 ```bash
 python kernels/cuda/build.py          # needs PyTorch, and nvcc for the GPU version
@@ -100,32 +100,45 @@ One Tesla T4, 12 heads of width 64, median of 30 runs in milliseconds. "Medium" 
 
 | Tokens | PyTorch, dense | PyTorch, heavy mask | CUDA kernel, nothing skipped | CUDA kernel, medium mask | CUDA kernel, heavy mask |
 | --- | --- | --- | --- | --- | --- |
-| 1024 | 0.41 | 0.69 | 0.79 | 0.47 | 0.27 |
-| 2048 | 1.04 | 2.64 | 2.29 | 1.45 | 0.63 |
-| 4096 | 4.20 | 10.09 | 8.58 | 4.85 | 1.68 |
-| 8192 | 16.61 | 42.73 | 34.39 | 17.85 | 5.11 |
-| 16384 | 69.69 | 179.44 | 141.92 | 68.15 | 17.42 |
+| 1024 | 0.45 | 0.70 | 0.72 | 0.44 | 0.26 |
+| 2048 | 1.08 | 2.61 | 2.04 | 1.35 | 0.58 |
+| 4096 | 4.29 | 10.52 | 7.85 | 4.56 | 1.55 |
+| 8192 | 16.69 | 42.58 | 30.92 | 16.56 | 4.70 |
+| 16384 | 66.90 | 176.21 | 121.05 | 63.29 | 16.06 |
 
 **float32**
 
 | Tokens | PyTorch, dense | PyTorch, heavy mask | CUDA kernel, nothing skipped | CUDA kernel, medium mask | CUDA kernel, heavy mask |
 | --- | --- | --- | --- | --- | --- |
-| 1024 | 1.78 | 1.44 | 2.27 | 1.43 | 0.80 |
-| 2048 | 4.55 | 6.10 | 7.10 | 4.60 | 1.86 |
-| 4096 | 17.83 | 24.40 | 28.41 | 16.15 | 5.23 |
-| 8192 | 71.19 | 105.26 | 112.92 | 61.00 | 17.15 |
-| 16384 | 307.30 | out of memory | 462.59 | 240.43 | 62.15 |
+| 1024 | 2.36 | 1.46 | 3.38 | 1.45 | 0.82 |
+| 2048 | 4.66 | 6.23 | 7.19 | 4.69 | 1.94 |
+| 4096 | 18.19 | 25.01 | 28.69 | 16.38 | 5.30 |
+| 8192 | 72.32 | 103.59 | 114.59 | 60.65 | 16.86 |
+| 16384 | 295.95 | out of memory | 450.62 | 237.75 | 60.51 |
 
-- **Where it loses:** for the same work it is 1.9 to 2.2 times slower than PyTorch's dense attention in float16, and 1.3 to 1.6 times in float32. In float16 the light mask doesn't make up for that at any length, and the medium one only draws level at 16384 tokens.
-- **Where it helps:** with the heavy mask in float16 it is faster than dense attention at every length, 1.5 times at 1024 tokens and 4 times at 16384.
-- **PyTorch with the same mask:** in float16 this kernel is faster in every setting, from 1.05 times (light, 1024 tokens) to 10 times (heavy, 16384 tokens). It needs 36 MB instead of 2316 MB at 8192 tokens.
+- **Where it loses:** for the same work it is 1.6 to 1.9 times slower than PyTorch's dense attention in float16, and 1.4 to 1.6 times in float32. In float16 the light mask doesn't make up for that at any length, and the medium one is between 5% faster and 25% slower.
+- **Where it helps:** with the heavy mask in float16 it is faster than dense attention at every length, 1.7 times at 1024 tokens and 4.2 times at 16384.
+- **PyTorch with the same mask:** in float16 this kernel is faster in every setting, from 1.5 times (light, 1024 tokens) to 11 times (heavy, 16384 tokens). It needs 36 MB instead of 2316 MB at 8192 tokens.
 - **HADS or one fixed mask for all heads:** no real difference in speed from 2048 tokens on, when both keep the same share.
 
-The inputs are random and the masks come from a synthetic profile. The [full table and the raw logs](benchmarks/results/cuda_t4_2026-12-30_run6) also show how far each output is from dense attention.
+The inputs are random and these masks come from a synthetic profile. The [full table and the raw logs](benchmarks/results/cuda_t4_2026-12-31_run8) also show how far each output is from dense attention.
+
+### With the masks of a real model
+
+The attention of all 30 layers of SmolLM2-135M in float16, each layer with its own measured mask. Attention is causal here: a token only looks back, and both PyTorch and the kernel make use of that. Milliseconds for the whole model, and in brackets how many times faster than PyTorch:
+
+| Tokens | PyTorch, dense | Nothing skipped | HADS, medium, and the first block | HADS, heavy, and the first block | Only the nearby blocks and the first one |
+| --- | --- | --- | --- | --- | --- |
+| 1024 | 7.1 | 13.8 (0.5x) | 5.8 (1.2x) | 4.1 (1.7x) | 6.7 (1.1x) |
+| 2048 | 12.5 | 27.1 (0.5x) | 17.0 (0.7x) | 8.9 (1.4x) | 7.2 (1.7x) |
+| 4096 | 42.8 | 101.1 (0.4x) | 54.0 (0.8x) | 21.9 (2.0x) | 13.6 (3.2x) |
+| 8192 | 200.8 | 358.4 (0.6x) | 191.7 (1.0x) | 62.6 (3.2x) | 26.1 (7.7x) |
+
+The losses above say what each mask costs in quality. The heavy mask keeps 21% of the blocks at 4096 tokens and is 2 times faster there. Keeping only the nearby blocks and the first one is 3.2 times faster and loses slightly more. The times at 1024 tokens are rough, as each layer takes only a fraction of a millisecond.
 
 ### What made it faster
 
-The first version was about 5 times slower than this one. Each row adds one change to the row above. Times are for 8192 tokens, median of 40 runs in milliseconds.
+The first float32 version was about 5 times slower than this one. Each row adds one change to the row above. Times are for 8192 tokens, median of 40 runs in milliseconds.
 
 | Change | Nothing skipped | Heavy mask | Did it help? |
 | --- | --- | --- | --- |
@@ -158,13 +171,16 @@ The same for float16, nothing skipped:
 | The last version again, in another run | 63.63 | 251.77 | The same code, so compare the rows below with this one |
 | Tables stored in parts of 16 x 16 | 37.11 | 149.10 | Yes, the most |
 | Scores and weights are read and written four at a time | 32.93 | 133.21 | Yes, 11% |
+| The last version again, in another run | 31.95 | 130.90 | The same code again |
+| Weights are powers of 2 instead of e | 29.21 | 118.76 | Yes, 9% |
+| Each round asks for the keys and values of the next one before it starts | 29.15 | 116.41 | Hardly, 0 to 3% from 4096 tokens on |
 
-The first three rows are from [run 5](benchmarks/results/cuda_t4_2026-12-30_run5), the others from [run 6](benchmarks/results/cuda_t4_2026-12-30_run6). The steps at 8192 tokens, in run 6:
+The first three rows are from [run 5](benchmarks/results/cuda_t4_2026-12-30_run5), the next three from [run 6](benchmarks/results/cuda_t4_2026-12-30_run6) and the last three from [run 8](benchmarks/results/cuda_t4_2026-12-31_run8). The GPU has an instruction for 2^x, while e^x needs more steps around it. Asking early was meant to hide the wait for the main memory. It gained little, so that wait was probably not what held the kernel up. The steps at 8192 tokens, in run 6:
 
 | Version | Load | Score | Softmax | Add |
 | --- | --- | --- | --- | --- |
 | Before the parts of 16 x 16 | 5.38 | 25.53 | 10.93 | 21.78 |
-| Now | 6.47 | 9.63 | 9.50 | 7.33 |
+| After run 6 | 6.47 | 9.63 | 9.50 | 7.33 |
 
 It was the memory banks again. A warp loads 16 rows at once, and they were 128 bytes apart, so all of them wanted the same few banks.
 
@@ -194,7 +210,7 @@ There is an interactive [visual demo](https://xsake-hridam.vercel.app/hads) of t
 
 ## Next
 
-1. Close the rest of the gap in float16, about 2 times for the same work.
+1. Close the rest of the gap in float16, 1.6 to 1.9 times for the same work.
 2. Find out if any way to give each head its own mask beats one fixed mask of the same size.
 3. Make the Pallas kernel skip blocks too.
 

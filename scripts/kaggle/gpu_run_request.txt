@@ -28,6 +28,17 @@ done 62f9cb2 scores in registers
 done d979ab7 keys and values together
 
 Run 6, 30 December 2026: do the tensor cores wait because of memory banks
-compare16 d979ab7 keys and values together
-compare16 e3ee062 parts in one piece
-compare16 9dd2a22 four at a time
+done d979ab7 keys and values together
+done e3ee062 parts in one piece
+done 9dd2a22 four at a time
+
+Run 7, 31 December 2026: weights as powers of 2, loading ahead, and the masks of a real model
+stopped 9dd2a22 before
+stopped a2f971b powers of 2
+stopped 1e3c366 loading ahead
+
+Run 8, 31 December 2026: the same again. All tests passed in run 7, but the comparison
+stopped, as the old versions came with an old kernels/hads
+compare16 9dd2a22 before
+compare16 a2f971b powers of 2
+compare16 1e3c366 loading ahead

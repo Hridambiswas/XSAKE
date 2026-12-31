@@ -1,0 +1,72 @@
+  1024  float16  torch dense                 -            7.05 ms
+  1024  float16  ours, nothing skipped       -           13.78 ms
+  1024  float16  ours, window + first block  -            6.70 ms
+  1024  float16  torch, HADS + first block   light       24.68 ms
+  1024  float16  ours, HADS + first block    light       11.42 ms
+  1024  float16  torch, HADS + first block   medium      14.08 ms
+  1024  float16  ours, HADS + first block    medium       5.77 ms
+  1024  float16  torch, HADS + first block   heavy       13.96 ms
+  1024  float16  ours, HADS + first block    heavy        4.08 ms
+  1024  float32  torch dense                 -           15.26 ms
+  1024  float32  ours, nothing skipped       -           24.25 ms
+  1024  float32  ours, window + first block  -           11.12 ms
+  1024  float32  torch, HADS + first block   light       30.49 ms
+  1024  float32  ours, HADS + first block    light       23.71 ms
+  1024  float32  torch, HADS + first block   medium      30.72 ms
+  1024  float32  ours, HADS + first block    medium      19.51 ms
+  1024  float32  torch, HADS + first block   heavy       30.49 ms
+  1024  float32  ours, HADS + first block    heavy       12.95 ms
+  2048  float16  torch dense                 -           12.46 ms
+  2048  float16  ours, nothing skipped       -           27.11 ms
+  2048  float16  ours, window + first block  -            7.16 ms
+  2048  float16  torch, HADS + first block   light       47.23 ms
+  2048  float16  ours, HADS + first block    light       21.42 ms
+  2048  float16  torch, HADS + first block   medium      47.25 ms
+  2048  float16  ours, HADS + first block    medium      16.99 ms
+  2048  float16  torch, HADS + first block   heavy       47.25 ms
+  2048  float16  ours, HADS + first block    heavy        8.87 ms
+  2048  float32  torch dense                 -           50.41 ms
+  2048  float32  ours, nothing skipped       -           92.75 ms
+  2048  float32  ours, window + first block  -           20.79 ms
+  2048  float32  torch, HADS + first block   light      146.13 ms
+  2048  float32  ours, HADS + first block    light       74.85 ms
+  2048  float32  torch, HADS + first block   medium     145.97 ms
+  2048  float32  ours, HADS + first block    medium      57.85 ms
+  2048  float32  torch, HADS + first block   heavy      145.74 ms
+  2048  float32  ours, HADS + first block    heavy       28.87 ms
+  4096  float16  torch dense                 -           42.83 ms
+  4096  float16  ours, nothing skipped       -          101.07 ms
+  4096  float16  ours, window + first block  -           13.59 ms
+  4096  float16  torch, HADS + first block   light      238.50 ms
+  4096  float16  ours, HADS + first block    light       72.19 ms
+  4096  float16  torch, HADS + first block   medium     237.25 ms
+  4096  float16  ours, HADS + first block    medium      54.02 ms
+  4096  float16  torch, HADS + first block   heavy      235.50 ms
+  4096  float16  ours, HADS + first block    heavy       21.85 ms
+  4096  float32  torch dense                 -          214.95 ms
+  4096  float32  ours, nothing skipped       -          331.92 ms
+  4096  float32  ours, window + first block  -           41.65 ms
+  4096  float32  torch, HADS + first block   light      562.29 ms
+  4096  float32  ours, HADS + first block    light      257.63 ms
+  4096  float32  torch, HADS + first block   medium     568.35 ms
+  4096  float32  ours, HADS + first block    medium     192.40 ms
+  4096  float32  torch, HADS + first block   heavy      563.02 ms
+  4096  float32  ours, HADS + first block    heavy       74.60 ms
+  8192  float16  torch dense                 -          200.84 ms
+  8192  float16  ours, nothing skipped       -          358.44 ms
+  8192  float16  ours, window + first block  -           26.15 ms
+  8192  float16  torch, HADS + first block   light      958.76 ms
+  8192  float16  ours, HADS + first block    light      264.59 ms
+  8192  float16  torch, HADS + first block   medium     970.67 ms
+  8192  float16  ours, HADS + first block    medium     191.67 ms
+  8192  float16  torch, HADS + first block   heavy      972.70 ms
+  8192  float16  ours, HADS + first block    heavy       62.60 ms
+  8192  float32  torch dense                 -          864.94 ms
+  8192  float32  ours, nothing skipped       -         1319.60 ms
+  8192  float32  ours, window + first block  -           86.65 ms
+  8192  float32  torch, HADS + first block   light     2392.44 ms
+  8192  float32  ours, HADS + first block    light      956.39 ms
+  8192  float32  torch, HADS + first block   medium    2330.27 ms
+  8192  float32  ours, HADS + first block    medium     675.17 ms
+  8192  float32  torch, HADS + first block   heavy     2282.87 ms
+  8192  float32  ours, HADS + first block    heavy      212.82 ms
