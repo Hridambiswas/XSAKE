@@ -37,7 +37,8 @@ jobs:
                     tests/test_kept_blocks.py tests/test_cuda_summary.py \
                     tests/test_cuda_versions.py tests/test_kaggle_run.py \
                     tests/test_masks.py tests/test_small_llama.py \
-                    tests/test_real_model.py tests/test_cuda_real_masks.py
+                    tests/test_real_model.py tests/test_real_model_summary.py \
+                    tests/test_cuda_real_masks.py
 
       # nvcc also comes as pip packages. All of them must have the same version.
       # cccl has a header that NVIDIA's float16 type needs.
