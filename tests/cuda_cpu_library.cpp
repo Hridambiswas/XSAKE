@@ -92,25 +92,39 @@ static void run_half_tiles(const xsake::half* q, const xsake::half* k,
     HalfSums sums[kThreads];
     HalfScores<kSize> shares[kThreads];
     const size_t query_start = head_start + size_t(first_query) * kDim;
-    all_threads([&](int t) { start_half(t, q + query_start, m); });
-    all_threads([&](int t) { start_half_sums(t, m, sums[t]); });
-    for (int n = row_start[row]; n < row_start[row + 1]; ++n) {
-      const int block_start = kv_index[n] * block_size;
-      for (int first_key = block_start; first_key < block_start + block_size;
-           first_key += kSize) {
-        if (causal && first_key >= first_query + kSize) break;
-        const size_t key_start = head_start + size_t(first_key) * kDim;
-        all_threads([&](int t) { load_half(t, k + key_start, v + key_start, m); });
-        all_threads([&](int t) { score_half(t, m); });
-        all_threads([&](int t) {
-          find_largest_half(t, scale, causal, first_query, first_key, m, shares[t]);
-        });
-        all_threads([&](int t) { weigh_half(t, shares[t], m); });
-        all_threads([&](int t) {
-          update_half_totals(t, m);
-          add_half(t, m, sums[t]);
-        });
-      }
+    KeyTiles<kSize> tiles_left(kv_index, row_start[row], row_start[row + 1], block_size,
+                               causal, first_query);
+    NextLoad next[kThreads];
+    auto ask = [&](int t) {
+      if (!tiles_left.any_left()) return;
+      const size_t key_start = head_start + size_t(tiles_left.first_key()) * kDim;
+      ask_for_next<kDim, kSize>(t, k + key_start, v + key_start, next[t]);
+    };
+    all_threads([&](int t) {
+      ask(t);
+      start_half(t, q + query_start, m);
+    });
+    all_threads([&](int t) {
+      start_half_sums(t, m, sums[t]);
+      if (tiles_left.any_left()) store_keys(t, next[t], m);
+    });
+    while (tiles_left.any_left()) {
+      const int first_key = tiles_left.first_key();
+      tiles_left.next();
+      all_threads([&](int t) {
+        store_values(t, next[t], m);
+        ask(t);
+        score_half(t, m);
+      });
+      all_threads([&](int t) {
+        find_largest_half(t, scale, causal, first_query, first_key, m, shares[t]);
+      });
+      all_threads([&](int t) { weigh_half(t, shares[t], m); });
+      all_threads([&](int t) {
+        update_half_totals(t, m);
+        add_half(t, m, sums[t]);
+        if (tiles_left.any_left()) store_keys(t, next[t], m);
+      });
     }
     all_threads([&](int t) { divide_half(t, m, sums[t]); });
     all_threads([&](int t) { write_half(t, m, out + query_start); });

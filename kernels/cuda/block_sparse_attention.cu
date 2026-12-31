@@ -101,30 +101,37 @@ __global__ void half_attention_kernel(
   const bool weighs = !kTimed || last_step >= kWeighStep;
   const bool adds = !kTimed || last_step >= kAllSteps;
 
+  KeyTiles<kSize> tiles_left(kv_index, row_start[row], row_end, block_size, causal,
+                             first_query);
+  NextLoad next;
+  const auto ask = [&] {
+    if (!tiles_left.any_left()) return;
+    const size_t key_start = head_start + size_t(tiles_left.first_key()) * kDim;
+    ask_for_next<kDim, kSize>(t, k + key_start, v + key_start, next);
+  };
+
+  ask();
   start_half(t, q + query_start, m);
   __syncthreads();
   start_half_sums(t, m, sums);
+  if (tiles_left.any_left()) store_keys(t, next, m);
   __syncthreads();
 
-  for (int n = row_start[row]; n < row_end; ++n) {
-    const int block_start = kv_index[n] * block_size;
-    for (int first_key = block_start; first_key < block_start + block_size;
-         first_key += kSize) {
-      if (causal && first_key >= first_query + kSize) break;
-      const size_t key_start = head_start + size_t(first_key) * kDim;
-
-      load_half(t, k + key_start, v + key_start, m);
-      __syncthreads();
-      if (scores) score_half(t, m);
-      __syncthreads();
-      if (weighs) find_largest_half(t, scale, causal, first_query, first_key, m, score_share);
-      __syncthreads();
-      if (weighs) weigh_half(t, score_share, m);
-      __syncthreads();
-      if (weighs) update_half_totals(t, m);
-      if (adds) add_half(t, m, sums);
-      __syncthreads();
-    }
+  while (tiles_left.any_left()) {
+    const int first_key = tiles_left.first_key();
+    store_values(t, next, m);  // the round before is done with its values
+    tiles_left.next();
+    ask();
+    if (scores) score_half(t, m);
+    __syncthreads();
+    if (weighs) find_largest_half(t, scale, causal, first_query, first_key, m, score_share);
+    __syncthreads();
+    if (weighs) weigh_half(t, score_share, m);
+    __syncthreads();
+    if (weighs) update_half_totals(t, m);
+    if (adds) add_half(t, m, sums);
+    if (tiles_left.any_left()) store_keys(t, next, m);  // the scores are done with the keys
+    __syncthreads();
   }
   divide_half(t, m, sums);
   __syncthreads();
