@@ -55,11 +55,17 @@ def load_books():
 
 
 class EntropyMeter:
-    """Dense attention that also measures the entropy of each head."""
+    """
+    Dense attention that also measures two things for each head: its entropy, and how much
+    of its attention goes to the first block, for the queries that have it outside of
+    their window.
+    """
 
     def __init__(self, layers, heads):
         self.sum = torch.zeros(layers, heads)
         self.queries = torch.zeros(layers, 1)
+        self.first_sum = torch.zeros(layers, heads)
+        self.first_queries = torch.zeros(layers, 1)
 
     def __call__(self, layer, q, k, v, step=256):
         # A few queries at a time, or the weights would fill the memory.
@@ -70,11 +76,17 @@ class EntropyMeter:
             visible = torch.ones(scores.shape[-2:], dtype=torch.bool).tril(start)
             p = scores.masked_fill(~visible, -torch.inf).softmax(-1)
             self.sum[layer] -= torch.xlogy(p, p).sum(dim=(0, 2, 3))
+            far = p[:, :, max(0, 3 * BLOCK_SIZE - start):, :BLOCK_SIZE]
+            self.first_sum[layer] += far.sum(dim=(0, 2, 3))
+            self.first_queries[layer] += far.shape[2]
         self.queries[layer] += q.shape[2]
         return dense_attention(layer, q, k, v)
 
     def mean(self):
         return self.sum / self.queries
+
+    def mean_first_block(self):
+        return self.first_sum / self.first_queries
 
 
 def masked_attention(masks):
@@ -108,7 +120,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--calibrate", type=int, nargs="+", default=[1024, 2048, 4096, 8192])
-    parser.add_argument("--quality", type=int, nargs="+", default=[1024, 2048, 4096])
+    parser.add_argument("--quality", type=int, nargs="*", default=[1024, 2048, 4096],
+                        help="lengths, none to skip this part")
     parser.add_argument("--calibration-books", type=int, default=4)
     parser.add_argument("--books", type=int, default=16)
     args = parser.parse_args()
@@ -120,18 +133,23 @@ def main():
     calibration = books[:args.calibration_books]
     held_out = books[args.calibration_books:][:args.books]
 
-    entropies = {}
+    def rounded(means):
+        return [[round(x, 4) for x in layer] for layer in means.tolist()]
+
+    entropies, first_block = {}, {}
     for seq in args.calibrate:
         meter = EntropyMeter(model.layers, model.heads)
         for _, tokens in calibration:
             model(tokens[:seq], meter)
-        entropies[seq] = [[round(x, 4) for x in layer] for layer in meter.mean().tolist()]
+        entropies[seq] = rounded(meter.mean())
+        first_block[seq] = rounded(meter.mean_first_block())
         print(f"calibrated {seq}", flush=True)
     (args.out / "entropies.json").write_text(json.dumps({
         "model": MODEL, "model_version": MODEL_VERSION, "books": BOOKS,
         "books_version": BOOKS_VERSION, "calibration_books": [name for name, _ in calibration],
         "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "entropies": entropies,   # [layers][heads] for each length
+        "first_block": first_block,   # share of the attention, the same layout
     }) + "\n")
 
     with open(args.out / "quality.jsonl", "w") as log:

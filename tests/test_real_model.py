@@ -27,6 +27,9 @@ def test_entropy_is_the_one_of_hads():
         out = meter(1, q, k, v, step=100)
     assert torch.equal(out, dense_attention(1, q, k, v))
     assert np.allclose(meter.mean()[1], expected, atol=1e-4)
+    # only the last 64 of the 256 queries have the first block outside of their window
+    share = weights.softmax(-1)[0, :, 192:, :64].sum(-1).mean(-1)
+    assert np.allclose(meter.mean_first_block()[1], share, atol=1e-4)
 
 
 def test_masked_attention():
